@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { format } from 'date-fns'
 import { ArrowLeft, BedDouble, CalendarDays, ExternalLink, MapPin, MessageSquare, Navigation, Plane, Trash2, Users, Wallet, SearchCheck, PiggyBank } from 'lucide-react'
 import clsx from 'clsx'
-import { tripApi } from '../../services/api'
+import { budgetApi, tripApi } from '../../services/api'
 import { useAuth } from '../../context/authContext'
 import { useLanguage } from '../../context/LanguageContext'
 import ItineraryView from './ItineraryView'
@@ -52,6 +52,7 @@ export default function TripDetail() {
   const [data, setData] = useState(null)
   const [insights, setInsights] = useState([])
   const [error, setError] = useState(null)
+  const [budgetError, setBudgetError] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const load = useCallback(() => {
@@ -65,7 +66,29 @@ export default function TripDetail() {
   const onBudgetChange = ({ budget, insights: tips }) => {
     setData((d) => ({ ...d, budget }))
     setInsights(tips || [])
+    setBudgetError(null)
   }
+  const budgetId = data?.budget?._id
+
+  useEffect(() => {
+    if (tab !== 'budget' || !budgetId) return undefined
+
+    let active = true
+    budgetApi.get(id)
+      .then(({ budget: refreshedBudget, insights: refreshedInsights }) => {
+        if (!active) return
+        setData((current) => ({ ...current, budget: refreshedBudget }))
+        setInsights(refreshedInsights || [])
+        setBudgetError(null)
+      })
+      .catch((err) => {
+        if (active) setBudgetError(err.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [tab, id, data?.trip?._id, budgetId])
 
   const updateStatus = async (status) => {
     const { trip } = await tripApi.update(id, { status })
@@ -209,7 +232,12 @@ export default function TripDetail() {
 
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 animate-rise" key={tab}>
         {tab === 'itinerary' && <ItineraryView trip={trip} itinerary={itinerary} currency={budget?.currency || user?.preferences?.currency || 'INR'} onChange={onItineraryChange} />}
-        {tab === 'budget' && <BudgetPanel trip={trip} budget={budget} insights={insights} onChange={onBudgetChange} />}
+        {tab === 'budget' && (
+          <>
+            <ErrorBox error={budgetError} className="mb-4" />
+            <BudgetPanel trip={trip} budget={budget} insights={insights} onChange={onBudgetChange} />
+          </>
+        )}
         {tab === 'overview' && <TripOverview trip={trip} hasItinerary={Boolean(itinerary)} hasBudget={Boolean(budget)} onGoTo={setTab} />}
       </div>
     </div>
