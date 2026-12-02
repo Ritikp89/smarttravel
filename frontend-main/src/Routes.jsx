@@ -67,21 +67,20 @@ function GuestOnly() {
 export default function AppRoutes() {
   return (
     <Routes>
-      <Route path="offline/trips/:id" element={<OfflineTripPage />} />
-      <Route element={<Shell />}>
-        <Route index element={<Home />} />
-        <Route path="explore" element={<Explore />} />
-        <Route path="explore/:slug" element={<DestinationDetail />} />
-        <Route path="search" element={<GlobalSearch />} />
-        <Route path="creator-routes" element={<CreatorRoutes />} />
-        <Route path="creator-routes/:id" element={<CreatorRouteDetail />} />
+      <Route element={<GuestOnly />}>
+        <Route path="login" element={<LoginForm />} />
+        <Route path="register" element={<RegisterForm />} />
+      </Route>
 
-        <Route element={<GuestOnly />}>
-          <Route path="login" element={<LoginForm />} />
-          <Route path="register" element={<RegisterForm />} />
-        </Route>
-
-        <Route element={<RequireAuth />}>
+      <Route element={<RequireAuth />}>
+        <Route path="offline/trips/:id" element={<OfflineTripPage />} />
+        <Route element={<Shell />}>
+          <Route index element={<Home />} />
+          <Route path="explore" element={<Explore />} />
+          <Route path="explore/:slug" element={<DestinationDetail />} />
+          <Route path="search" element={<GlobalSearch />} />
+          <Route path="creator-routes" element={<CreatorRoutes />} />
+          <Route path="creator-routes/:id" element={<CreatorRouteDetail />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="trips" element={<TripList />} />
           <Route path="trips/new" element={<NewTrip />} />
@@ -94,9 +93,8 @@ export default function AppRoutes() {
           <Route path="profile" element={<Profile />} />
           <Route path="creator-routes/new" element={<CreatorRouteEditor />} />
           <Route path="creator-routes/:id/edit" element={<CreatorRouteEditor />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
-
-        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   )

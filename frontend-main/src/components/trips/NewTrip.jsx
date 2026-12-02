@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { addDays, differenceInCalendarDays, format } from 'date-fns'
-import { Check, MapPin } from 'lucide-react'
+import { Check, ExternalLink, MapPin } from 'lucide-react'
 import clsx from 'clsx'
 import { destinationApi, tripApi, itineraryApi, budgetApi, externalApi } from '../../services/api'
 import { useAuth } from '../../context/authContext'
@@ -16,7 +16,30 @@ const PACE_HELP = {
   packed: 'Up early, back late, see everything.',
 }
 
-const CUSTOM_DESTINATION_DAILY_COST = { budget: 80, mid: 150, luxury: 300 }
+const CUSTOM_DESTINATION_DAILY_COST = { budget: 45, mid: 90, luxury: 200 }
+const CUSTOM_INDIA_DAILY_COST = { budget: 25, mid: 45, luxury: 130 }
+const customDestinationDailyCost = (country, level) =>
+  (country?.toLowerCase() === 'india' ? CUSTOM_INDIA_DAILY_COST : CUSTOM_DESTINATION_DAILY_COST)[level]
+const CITY_ALIASES = {
+  delhi: 'new delhi',
+  bombay: 'mumbai',
+  bangalore: 'bengaluru',
+  madras: 'chennai',
+  calcutta: 'kolkata',
+  cochin: 'kochi',
+  mysore: 'mysuru',
+  benares: 'varanasi',
+  pondicherry: 'puducherry',
+}
+const normalizeCity = (city) => {
+  const normalized = String(city || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+  return CITY_ALIASES[normalized] || normalized
+}
 
 const INDIAN_PLACES = [
   ['New Delhi', 28.6139, 77.2090, ['Delhi', '\u0926\u093f\u0932\u094d\u0932\u0940', '\u0928\u094d\u092f\u0942 \u0926\u093f\u0932\u094d\u0932\u0940']],
@@ -194,19 +217,40 @@ export default function NewTrip() {
       .map((place) => ({ kind: 'place', value: place })),
   ], [destinationSuggestions, placeSuggestions])
 
+  const destinationCity = selected?.name || destinationPlace?.city || destinationPlace?.label?.split(',')[0] || ''
+  const homeCityMatchesDestination = Boolean(
+    normalizeCity(user?.preferences?.homeCity)
+    && normalizeCity(user?.preferences?.homeCity) === normalizeCity(destinationCity)
+  )
+  const effectiveBudgetLevel = homeCityMatchesDestination ? 'budget' : form.budgetLevel
   const days = Math.max(0, differenceInCalendarDays(new Date(form.endDate), new Date(form.startDate)) + 1)
   const estimateCurrency = user?.preferences?.currency || 'INR'
-  const dailyCostEstimate = selected?.dailyCost?.[form.budgetLevel]
-    ?? (destinationPlace ? CUSTOM_DESTINATION_DAILY_COST[form.budgetLevel] : null)
+  const dailyCostEstimate = selected?.dailyCost?.[effectiveBudgetLevel]
+    ?? (destinationPlace ? customDestinationDailyCost(destinationPlace.country, effectiveBudgetLevel) : null)
   const roughSubtotal = dailyCostEstimate != null && days > 0
-    ? dailyCostEstimate * (
-      0.9 * Math.max(1, days - 1) * Math.ceil(Number(form.travelers) / 2)
-      + 0.7 * days * Number(form.travelers)
-    )
+    ? dailyCostEstimate * (homeCityMatchesDestination
+      ? 0.7 * days * Number(form.travelers)
+      : 0.9 * Math.max(1, days - 1) * Math.ceil(Number(form.travelers) / 2)
+        + 0.7 * days * Number(form.travelers))
     : null
   const roughCost = roughSubtotal == null
     ? null
     : convertCurrency(roughSubtotal * 1.1, estimateCurrency)
+  const planningPrompt = [
+    'Help me plan a practical trip with a day-by-day itinerary and realistic middle-class costs. Label prices as estimates and do not make bookings.',
+    `Destination: ${selected ? `${selected.name}, ${selected.country}` : destinationPlace?.label || destinationQuery.trim() || 'not selected yet'}`,
+    `Starting city: ${form.originCity.trim() || 'not specified'}`,
+    `Dates: ${form.startDate} to ${form.endDate}`,
+    `Travelers: ${form.travelers}`,
+    `Budget style: ${effectiveBudgetLevel}`,
+    `Currency: ${estimateCurrency}`,
+    `Pace: ${form.pace}`,
+    `Interests: ${form.interests.length ? form.interests.join(', ') : 'open to suggestions'}`,
+    ...(homeCityMatchesDestination
+      ? ['This is the traveler’s home city, so exclude accommodation and flights and use the lowest local budget.']
+      : []),
+  ].join('\n')
+  const chatGptUrl = `https://chatgpt.com/?q=${encodeURIComponent(planningPrompt)}`
 
   const chooseDestination = (destination) => {
     set({ destination: destination._id })
@@ -262,7 +306,7 @@ export default function NewTrip() {
         startDate: form.startDate,
         endDate: form.endDate,
         travelers: Number(form.travelers),
-        budgetLevel: form.budgetLevel,
+        budgetLevel: effectiveBudgetLevel,
         pace: form.pace,
         interests: form.interests,
         travelStyle: form.travelStyle || undefined,
@@ -422,7 +466,7 @@ export default function NewTrip() {
           <p className="text-xs text-stone sm:col-span-4">
             {days > 0 ? t(days > 1 ? '{count} days' : '{count} day', { count: days }) : t('Pick valid dates')}
             {roughCost != null && days > 0 && (
-              <> · {t('rough cost around')} <span className="font-semibold text-ink">{money(roughCost, estimateCurrency, locale)}</span> {t('for everyone, before flights')}</>
+              <> · {t('rough cost around')} <span className="font-semibold text-ink">{money(roughCost, estimateCurrency, locale)}</span> {t(homeCityMatchesDestination ? 'for everyone, local trip with no lodging or flights' : 'for everyone, before flights')}</>
             )}
           </p>
         </section>
@@ -431,10 +475,20 @@ export default function NewTrip() {
         <section className="grid gap-6 sm:grid-cols-2">
           <div>
             <p className="label">{t('Budget style')}</p>
+            {homeCityMatchesDestination && (
+              <p className="mb-2 text-xs text-stone">
+                {t('Home city matches this destination; using the lowest budget with no lodging or flights.')}
+              </p>
+            )}
             <div className="space-y-2">
               {Object.entries(BUDGET_LABEL).map(([key, label]) => (
-                <OptionRow key={key} on={form.budgetLevel === key} onClick={() => set({ budgetLevel: key })} label={t(label)}
-                  hint={dailyCostEstimate != null ? `~${money(convertCurrency(selected?.dailyCost?.[key] ?? CUSTOM_DESTINATION_DAILY_COST[key], estimateCurrency), estimateCurrency, locale)} ${t('per person per day')}` : undefined} />
+                <OptionRow
+                  key={key}
+                  on={effectiveBudgetLevel === key}
+                  onClick={() => set({ budgetLevel: key })}
+                  disabled={homeCityMatchesDestination && key !== 'budget'}
+                  label={t(label)}
+                  hint={dailyCostEstimate != null ? `~${money(convertCurrency(selected?.dailyCost?.[key] ?? customDestinationDailyCost(destinationPlace?.country, key), estimateCurrency), estimateCurrency, locale)} ${t('per person per day')}` : undefined} />
               ))}
             </div>
           </div>
@@ -503,26 +557,38 @@ export default function NewTrip() {
           </span>
         </label>
 
-        <div className="flex items-center justify-end gap-3 border-t border-sand/70 pt-6">
-          {stage && <span className="text-sm text-stone animate-pulse">{t(stage)}</span>}
-          <button type="button" onClick={() => navigate(-1)} className="btn-ghost">{t('Cancel')}</button>
-          <button type="submit" disabled={busy} className="btn-primary !px-6">
-            {busy ? t('Working…') : t('Create trip')}
-          </button>
+        <div className="flex flex-col gap-4 border-t border-sand/70 pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <a href={chatGptUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary">
+              <ExternalLink size={16} /> {t('Plan with ChatGPT')}
+            </a>
+            <p className="mt-1 text-xs text-stone">
+              {t('Opens ChatGPT with your trip details only when you click.')}
+            </p>
+          </div>
+          <div className="flex items-center justify-end gap-3">
+            {stage && <span className="text-sm text-stone animate-pulse">{t(stage)}</span>}
+            <button type="button" onClick={() => navigate(-1)} className="btn-ghost">{t('Cancel')}</button>
+            <button type="submit" disabled={busy} className="btn-primary !px-6">
+              {busy ? t('Working…') : t('Create trip')}
+            </button>
+          </div>
         </div>
       </form>
     </div>
   )
 }
 
-function OptionRow({ on, onClick, label, hint }) {
+function OptionRow({ on, onClick, label, hint, disabled = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={clsx(
         'flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition',
-        on ? 'border-ink bg-ink text-paper' : 'border-sand bg-white/60 hover:border-ink/40'
+        on ? 'border-ink bg-ink text-paper' : 'border-sand bg-white/60 hover:border-ink/40',
+        disabled && 'cursor-not-allowed opacity-50'
       )}
     >
       <span>

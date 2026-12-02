@@ -1,6 +1,12 @@
 const Activity = require('../models/Activity');
 const { convertAmount } = require('./currencyService');
-const { dailyCostFor } = require('./destinationCostService');
+const {
+  DEFAULT_DAILY_COST_USD,
+  dailyCostFor,
+  dailyCostsForCountry,
+} = require('./destinationCostService');
+const { haversineKm } = require('./mapsService');
+const { estimateEconomyReturnFare, isSameCity } = require('./travelCostService');
 
 // How a destination's daily cost splits across categories, by travel style.
 // Budget travellers spend proportionally more on food and transport, luxury on the bed.
@@ -53,12 +59,24 @@ const fitBudgetToLimit = (lines, limit, contingencyPct = 10) => {
  * Every line is derived from the destination's per-person daily cost at the chosen
  * budget level, scaled by travellers and nights. Activities are the exception - if an
  * itinerary exists we sum the real ticket prices; otherwise we fall back to a share of
- * the daily cost. Flights are left at 0 for manual entry; when the traveler has a
- * profile home city, the flight line shows that city as the origin.
+ * the daily cost. A rough return-flight estimate is included only when a long route
+ * and its home origin resolve.
  */
-const estimateBudget = async ({ trip, destination, itinerary, existingLines = [], originCity = '' }) => {
-  const level = trip.budgetLevel || 'mid';
-  const daily = dailyCostFor(destination, level) ?? 150;
+const estimateBudget = async ({
+  trip,
+  destination,
+  itinerary,
+  existingLines = [],
+  originCity = '',
+  homeCity = '',
+  originCountry = '',
+  originCoordinates,
+}) => {
+  const localTrip = isSameCity(homeCity, destination?.name);
+  const level = localTrip ? 'budget' : trip.budgetLevel || 'mid';
+  const daily = dailyCostFor(destination, level)
+    ?? dailyCostsForCountry(destination?.country)[level]
+    ?? DEFAULT_DAILY_COST_USD.mid;
   const split = SPLIT[level];
   const days = trip.days;
   const nights = Math.max(1, days - 1);
@@ -69,9 +87,11 @@ const estimateBudget = async ({ trip, destination, itinerary, existingLines = []
 
   lines.push({
     category: 'accommodation',
-    label: `${nights} night${nights > 1 ? 's' : ''} × ${rooms} room${rooms > 1 ? 's' : ''}`,
+    label: localTrip
+      ? 'Staying in your home city - no accommodation estimated'
+      : `${nights} night${nights > 1 ? 's' : ''} × ${rooms} room${rooms > 1 ? 's' : ''}`,
     // hotel rate is roughly what 2 people would spend on accommodation share
-    amount: round5(daily * split.accommodation * 2 * nights * rooms),
+    amount: localTrip ? 0 : round5(daily * split.accommodation * 2 * nights * rooms),
   });
 
   lines.push({
@@ -103,14 +123,32 @@ const estimateBudget = async ({ trip, destination, itinerary, existingLines = []
   });
 
   // keep anything the user already entered by hand
-  const flightLabel = originCity
-    ? `Flights from ${originCity} to ${destination?.name || 'your destination'} - enter total fare for all travelers`
-    : 'Add your own - depends where you fly from';
+  const distanceKm = originCoordinates && destination?.coordinates
+    ? haversineKm(originCoordinates, destination.coordinates)
+    : null;
+  const farePerTraveler = localTrip || distanceKm == null
+    ? null
+    : estimateEconomyReturnFare({
+      distanceKm,
+      originCountry,
+      destinationCountry: destination?.country,
+    });
+  const flightLabel = localTrip
+    ? 'Home city matches destination - no flight estimated'
+    : farePerTraveler != null
+      ? `Approx. economy return flight from ${originCity} - verify actual fare`
+    : originCity
+      ? `Flights from ${originCity} to ${destination?.name || 'your destination'} - enter total fare for all travelers`
+      : 'Add your own - depends where you fly from';
   const manualFlights = existingLines.find((l) => l.category === 'flights' && l.source === 'manual');
   lines.push(
     manualFlights
-      ? { ...manualFlights, label: flightLabel }
-      : { category: 'flights', label: flightLabel, amount: 0 }
+      ? { ...manualFlights, label: localTrip ? manualFlights.label : flightLabel }
+      : {
+        category: 'flights',
+        label: flightLabel,
+        amount: farePerTraveler == null ? 0 : round5(farePerTraveler * travelers),
+      }
   );
 
   lines.push({
@@ -134,9 +172,14 @@ const estimateBudget = async ({ trip, destination, itinerary, existingLines = []
  * Compare the budget to a self-imposed limit and to the destination's cheaper tiers.
  * Returns a handful of plain-English suggestions.
  */
-const budgetInsights = ({ budget, trip, destination }) => {
+const budgetInsights = ({ budget, trip, destination, homeCity = '' }) => {
   const tips = [];
-  const level = trip.budgetLevel || 'mid';
+  const localTrip = isSameCity(homeCity, destination?.name);
+  const level = localTrip ? 'budget' : trip.budgetLevel || 'mid';
+
+  if (localTrip) {
+    tips.push('This is your home city, so the lowest budget is used and estimated lodging and flights are excluded.');
+  }
 
   if (budget.limit != null && budget.total > budget.limit) {
     const over = budget.total - budget.limit;
@@ -171,7 +214,7 @@ const budgetInsights = ({ budget, trip, destination }) => {
   }
 
   const flights = budget.lines.find((l) => l.category === 'flights');
-  if (flights && flights.amount === 0) {
+  if (!localTrip && flights && flights.amount === 0) {
     tips.push('Flights are not included yet - add them to see the true total.');
   }
 

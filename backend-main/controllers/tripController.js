@@ -10,6 +10,7 @@ const SoloTravelerMatch = require('../models/SoloTravelerMatch');
 const { asyncHandler, ApiError } = require('../middleware/errorHandler');
 const { getForecast, packingHint } = require('../services/weatherService');
 const { geocode } = require('../services/mapsService');
+const { dailyCostsForCountry } = require('../services/destinationCostService');
 
 const inferRegion = (country) => {
   const value = (country || '').toLowerCase();
@@ -126,7 +127,7 @@ const createTrip = asyncHandler(async (req, res) => {
       tags: [],
       image: `https://loremflickr.com/1200/800/${encodeURIComponent(name)},${encodeURIComponent(country)},travel?lock=${encodeURIComponent(slug)}`,
       coordinates: { lat: place.lat, lng: place.lng },
-      dailyCost: { budget: 80, mid: 150, luxury: 300 },
+      dailyCost: dailyCostsForCountry(country),
       currency: 'USD',
       popularity: 40,
       rating: 4,

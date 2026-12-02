@@ -208,4 +208,11 @@ const mapLinks = ({ lat, lng }, label = '') => ({
   google: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label || `${lat},${lng}`)}`,
 });
 
-module.exports = { haversineKm, estimateTravel, getTravelTime, geocode, mapLinks };
+module.exports = {
+  haversineKm,
+  estimateTravel,
+  getTravelTime,
+  geocode,
+  searchDestinationCatalog,
+  mapLinks,
+};

@@ -4,6 +4,8 @@ const Itinerary = require('../models/Itinerary');
 const { asyncHandler, ApiError } = require('../middleware/errorHandler');
 const { estimateBudget, budgetInsights, fitBudgetToLimit } = require('../services/budgetService');
 const { normalizeCurrency, convertAmount } = require('../services/currencyService');
+const { searchDestinationCatalog } = require('../services/mapsService');
+const { isSameCity } = require('../services/travelCostService');
 
 const parseLimit = (value) => {
   if (value === null || value === '') return undefined;
@@ -57,13 +59,44 @@ const manualLinesForCurrency = (lines, fromCurrency, toCurrency) =>
       return { ...value, amount: convertIfNeeded(value.amount, fromCurrency, toCurrency) };
     });
 
-const estimateLinesForCurrency = async ({ trip, itinerary, manualLines, currency, originCity }) => {
+const estimateLinesForCurrency = async ({
+  trip,
+  itinerary,
+  manualLines,
+  currency,
+  originCity,
+  homeCity,
+  originCountry,
+}) => {
+  let originCoordinates;
+  if (originCity) {
+    const query = [originCity, originCountry].filter(Boolean).join(', ');
+    const places = searchDestinationCatalog(query);
+    const countryMatches = originCountry
+      ? places.filter((place) => place.country?.toLowerCase() === originCountry.toLowerCase())
+      : places;
+    const normalizedCity = originCity.trim().toLowerCase();
+    const origin = countryMatches.find((place) => place.city?.trim().toLowerCase() === normalizedCity)
+      || countryMatches[0];
+    if (origin
+      && origin.lat != null
+      && origin.lng != null
+      && Number.isFinite(Number(origin.lat))
+      && Number.isFinite(Number(origin.lng))) {
+      originCoordinates = { lat: Number(origin.lat), lng: Number(origin.lng) };
+      originCountry = origin.country || originCountry;
+    }
+  }
+
   const lines = await estimateBudget({
     trip,
     destination: trip.destination,
     itinerary,
     existingLines: manualLines,
     originCity,
+    homeCity,
+    originCountry,
+    originCoordinates,
   });
 
   return lines.map((line) => ({
@@ -97,6 +130,8 @@ const estimate = asyncHandler(async (req, res) => {
     manualLines,
     currency: targetCurrency,
     originCity: trip.originCity?.trim() || req.user.preferences?.homeCity?.trim() || '',
+    homeCity: req.user.preferences?.homeCity?.trim() || '',
+    originCountry: req.user.preferences?.homeCountry?.trim() || '',
   });
   const budget = existing || new Budget({ trip: trip._id, user: req.user._id });
   let limit;
@@ -121,7 +156,12 @@ const estimate = asyncHandler(async (req, res) => {
 
   res.status(existing ? 200 : 201).json({
     budget,
-    insights: budgetInsights({ budget, trip, destination: trip.destination }),
+    insights: budgetInsights({
+      budget,
+      trip,
+      destination: trip.destination,
+      homeCity: req.user.preferences?.homeCity?.trim() || '',
+    }),
   });
 });
 
@@ -130,7 +170,27 @@ const getBudget = asyncHandler(async (req, res) => {
   const trip = await ownTrip(req.params.tripId, req.user._id);
   const budget = await Budget.findOne({ trip: trip._id });
   if (!budget) throw new ApiError(404, 'No budget yet - run an estimate first');
-  res.json({ budget, insights: budgetInsights({ budget, trip, destination: trip.destination }) });
+  const homeCity = req.user.preferences?.homeCity?.trim() || '';
+  if (isSameCity(homeCity, trip.destination?.name)) {
+    const itinerary = await Itinerary.findOne({ trip: trip._id }).lean();
+    const currency = normalizeCurrency(budget.currency);
+    const manualLines = manualLinesForCurrency(budget.lines, budget.currency, currency);
+    const lines = await estimateLinesForCurrency({
+      trip,
+      itinerary,
+      manualLines,
+      currency,
+      originCity: trip.originCity?.trim() || homeCity,
+      homeCity,
+      originCountry: req.user.preferences?.homeCountry?.trim() || '',
+    });
+    budget.lines = fitBudgetToLimit(lines, budget.limit, budget.contingencyPct);
+    budget.currency = currency;
+    budget.recalculate(trip.travelers, trip.days);
+    budget.estimatedAt = new Date();
+    await budget.save();
+  }
+  res.json({ budget, insights: budgetInsights({ budget, trip, destination: trip.destination, homeCity }) });
 });
 
 // PUT /api/trips/:tripId/budget
@@ -162,6 +222,8 @@ const updateBudget = asyncHandler(async (req, res) => {
     manualLines,
     currency: targetCurrency,
     originCity: trip.originCity?.trim() || req.user.preferences?.homeCity?.trim() || '',
+    homeCity: req.user.preferences?.homeCity?.trim() || '',
+    originCountry: req.user.preferences?.homeCountry?.trim() || '',
   });
 
   if (Array.isArray(lines)) {
@@ -188,7 +250,15 @@ const updateBudget = asyncHandler(async (req, res) => {
   budget.recalculate(trip.travelers, trip.days);
   await budget.save();
 
-  res.json({ budget, insights: budgetInsights({ budget, trip, destination: trip.destination }) });
+  res.json({
+    budget,
+    insights: budgetInsights({
+      budget,
+      trip,
+      destination: trip.destination,
+      homeCity: req.user.preferences?.homeCity?.trim() || '',
+    }),
+  });
 });
 
 // POST /api/trips/:tripId/budget/lines/:category/reset - drop a manual override
@@ -212,6 +282,8 @@ const resetLine = asyncHandler(async (req, res) => {
     manualLines,
     currency: normalizeCurrency(budget.currency),
     originCity: trip.originCity?.trim() || req.user.preferences?.homeCity?.trim() || '',
+    homeCity: req.user.preferences?.homeCity?.trim() || '',
+    originCountry: req.user.preferences?.homeCountry?.trim() || '',
   });
   const replacement = fresh.find((l) => l.category === req.params.category);
 
@@ -222,7 +294,15 @@ const resetLine = asyncHandler(async (req, res) => {
   budget.estimatedAt = new Date();
   await budget.save();
 
-  res.json({ budget, insights: budgetInsights({ budget, trip, destination: trip.destination }) });
+  res.json({
+    budget,
+    insights: budgetInsights({
+      budget,
+      trip,
+      destination: trip.destination,
+      homeCity: req.user.preferences?.homeCity?.trim() || '',
+    }),
+  });
 });
 
 module.exports = { estimate, getBudget, updateBudget, resetLine };

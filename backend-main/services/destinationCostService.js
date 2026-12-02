@@ -8,12 +8,22 @@ const INDIA_MID_RANGE_USD = Object.freeze({
   ladakh: 65,
 });
 
+const DEFAULT_DAILY_COST_USD = Object.freeze({ budget: 45, mid: 90, luxury: 200 });
+const INDIA_DEFAULT_DAILY_COST_USD = Object.freeze({ budget: 25, mid: 45, luxury: 130 });
+
+const dailyCostsForCountry = (country) => (
+  String(country || '').trim().toLowerCase() === 'india'
+    ? INDIA_DEFAULT_DAILY_COST_USD
+    : DEFAULT_DAILY_COST_USD
+);
+
 const dailyCostFor = (destination, level = 'mid') => {
+  if (!destination) return undefined;
   const slug = String(destination?.slug || '').toLowerCase();
-  if (level === 'mid' && destination?.country?.toLowerCase() === 'india' && INDIA_MID_RANGE_USD[slug]) {
-    return INDIA_MID_RANGE_USD[slug];
+  if (level === 'mid' && String(destination?.country || '').trim().toLowerCase() === 'india') {
+    return INDIA_MID_RANGE_USD[slug] ?? INDIA_DEFAULT_DAILY_COST_USD.mid;
   }
-  return destination?.dailyCost?.[level];
+  return destination.dailyCost?.[level] ?? dailyCostsForCountry(destination.country)[level] ?? DEFAULT_DAILY_COST_USD.mid;
 };
 
 const withBudgetCosts = (destination) => {
@@ -24,4 +34,11 @@ const withBudgetCosts = (destination) => {
   return { ...value, dailyCost: { ...value.dailyCost, mid } };
 };
 
-module.exports = { INDIA_MID_RANGE_USD, dailyCostFor, withBudgetCosts };
+module.exports = {
+  INDIA_MID_RANGE_USD,
+  DEFAULT_DAILY_COST_USD,
+  INDIA_DEFAULT_DAILY_COST_USD,
+  dailyCostsForCountry,
+  dailyCostFor,
+  withBudgetCosts,
+};
