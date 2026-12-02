@@ -59,6 +59,31 @@ const updateMe = asyncHandler(async (req, res) => {
         const toCurrency = normalizeCurrency(selectedCurrency);
         budget.lines.forEach((line) => {
           line.amount = convertAmount(line.amount, fromCurrency, toCurrency);
+          if (line.unitPrice != null) line.unitPrice = convertAmount(line.unitPrice, fromCurrency, toCurrency);
+          line.priceCurrency = toCurrency;
+          if (line.range) {
+            ['low', 'typical', 'high'].forEach((key) => {
+              line.range[key] = convertAmount(line.range[key], fromCurrency, toCurrency);
+            });
+          }
+          (line.details || []).forEach((detail) => {
+            detail.amount = convertAmount(detail.amount, fromCurrency, toCurrency);
+            if (detail.unitPrice != null) detail.unitPrice = convertAmount(detail.unitPrice, fromCurrency, toCurrency);
+            detail.priceCurrency = toCurrency;
+            if (detail.range) {
+              ['low', 'typical', 'high'].forEach((key) => {
+                detail.range[key] = convertAmount(detail.range[key], fromCurrency, toCurrency);
+              });
+            }
+          });
+        });
+        (budget.scenarios || []).forEach((scenario) => {
+          ['low', 'typical', 'high'].forEach((range) => {
+            if (!scenario[range]) return;
+            ['subtotal', 'contingency', 'total', 'perPerson', 'perDay'].forEach((key) => {
+              scenario[range][key] = convertAmount(scenario[range][key], fromCurrency, toCurrency);
+            });
+          });
         });
         if (budget.limit != null) {
           budget.limit = convertAmount(budget.limit, fromCurrency, toCurrency);
