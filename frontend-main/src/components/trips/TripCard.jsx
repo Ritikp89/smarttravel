@@ -32,7 +32,7 @@ export default function TripCard({ trip, compact = false }) {
   const countryImage = getDestinationImage(d, trip.coverImage)
 
   return (
-    <Link to={`/trips/${trip._id}`} reloadDocument className={clsx('card group flex overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lift', compact ? 'flex-row' : 'flex-col')}>
+     <Link to={`/trips/${trip._id}`} className={clsx('card group flex overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lift', compact ? 'flex-row' : 'flex-col')}>
       <div className={clsx('relative shrink-0 overflow-hidden bg-sand', compact ? 'w-28 sm:w-40' : 'aspect-[16/9]')}>
         <img
           src={countryImage}
