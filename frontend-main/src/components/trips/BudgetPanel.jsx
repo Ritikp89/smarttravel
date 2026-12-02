@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Calculator, Pencil, RotateCcw, Check, X } from 'lucide-react'
 import clsx from 'clsx'
 import { budgetApi } from '../../services/api'
 import { useLanguage } from '../../context/LanguageContext'
-import { Empty, ErrorBox, money } from '../ui'
+import { BUDGET_LABEL, Empty, ErrorBox, formatDate, money } from '../ui'
 
 const LINE_META = {
   accommodation: { label: 'Accommodation', emoji: '🛏', color: 'bg-clay-400' },
@@ -14,6 +14,24 @@ const LINE_META = {
   misc: { label: 'Everything else', emoji: '🧾', color: 'bg-stone' },
 }
 
+const UNIT_LABELS = {
+  person: 'person',
+  group: 'group',
+  'room-night': 'room-night',
+  'vehicle-day': 'vehicle-day',
+  ticket: 'ticket',
+  day: 'day',
+  activity: 'activity',
+}
+
+const detailStatus = (detail, t) => {
+  if (detail.status === 'free') return t('Free entry; no admission charged')
+  if (detail.status === 'unavailable') return t('Price unavailable; excluded from total')
+  if (detail.status === 'included') return t('Covered by another allowance or package')
+  if (detail.status === 'manual') return t('Entered by traveler')
+  return detail.isEstimate ? t('Estimate; verify before booking') : t('Verified price')
+}
+
 export default function BudgetPanel({ trip, budget, insights, onChange }) {
   const { t, locale } = useLanguage()
   const [busy, setBusy] = useState(false)
@@ -21,14 +39,17 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
   const [editing, setEditing] = useState(null) // category
   const [draft, setDraft] = useState('')
   const [limit, setLimit] = useState(budget?.limit ?? '')
-
-  useEffect(() => setLimit(budget?.limit ?? ''), [budget?.limit])
+  const [selectedMode, setSelectedMode] = useState(null)
+  const mode = selectedMode || budget?.mode || trip.budgetLevel || 'mid'
 
   const run = async (fn) => {
     setBusy(true)
     setError(null)
     try {
-      onChange(await fn())
+      const result = await fn()
+      if (result.budget?.mode) setSelectedMode(result.budget.mode)
+      if (result.budget) setLimit(result.budget.limit ?? '')
+      onChange(result)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -36,7 +57,19 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
     }
   }
 
-  const estimate = () => run(() => budgetApi.estimate(trip._id, { limit: limit === '' ? null : Number(limit) }))
+  const estimate = () => run(() => budgetApi.estimate(trip._id, {
+    budgetLevel: mode,
+    limit: limit === '' ? null : Number(limit),
+  }))
+  const chooseMode = (nextMode) => {
+    setSelectedMode(nextMode)
+    if (budget) {
+      run(() => budgetApi.estimate(trip._id, {
+        budgetLevel: nextMode,
+        limit: limit === '' ? null : Number(limit),
+      }))
+    }
+  }
 
   const startEdit = (line) => {
     setEditing(line.category)
@@ -51,11 +84,35 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
   }
   const resetLine = (category) => run(() => budgetApi.resetLine(trip._id, category))
   const saveLimit = () => run(() => budgetApi.update(trip._id, { limit: limit === '' ? null : Number(limit) }))
+  const modePicker = (
+    <div>
+      <p className="label">{t('Estimation mode')}</p>
+      <div className="grid grid-cols-3 gap-2">
+        {Object.entries(BUDGET_LABEL).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={mode === key}
+            disabled={busy}
+            onClick={() => chooseMode(key)}
+            className={clsx(
+              'rounded-lg border px-2 py-2 text-sm font-medium transition',
+              mode === key ? 'border-ink bg-ink text-paper' : 'border-sand bg-white/70 text-soot hover:border-ink/40'
+            )}
+          >
+            {t(label)}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-stone">{t('Prices are estimates, not live quotes. Check source, date and confidence in each breakdown.')}</p>
+    </div>
+  )
 
   if (!budget) {
     return (
       <Empty title="No budget yet" illustration="🧮">
-        {t("We'll break down beds, meals, tickets and transport for {count} people over {days} days, using real activity prices if you've got an itinerary.", { count: trip.travelers, days: trip.days })}
+        {t("We'll break down rooms, meals, tickets and transport for {count} people over {days} days. Unpriced activities won't be charged.", { count: trip.travelers, days: trip.days })}
+        <div className="mt-5 text-left">{modePicker}</div>
         <div className="mt-5">
           <button onClick={estimate} disabled={busy} className="btn-primary">
             <Calculator size={16} /> {busy ? t('Adding it up…') : t('Estimate budget')}
@@ -69,6 +126,7 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
   const subtotal = budget.lines.reduce((s, l) => s + l.amount, 0)
   const over = budget.limit != null && budget.total > budget.limit
   const currency = budget.currency
+  const scenario = budget.scenarios?.find((item) => item.mode === (budget.mode || mode))
   const ceilingProgress = budget.limit > 0
     ? Math.min(100, (budget.total / budget.limit) * 100)
     : budget.total > 0
@@ -77,6 +135,7 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="lg:col-span-2">{modePicker}</div>
       <div>
         <ErrorBox error={error} className="mb-4" />
 
@@ -106,6 +165,32 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
                     {line.source === 'fixed' && <span className="rounded bg-sky-100 px-1.5 py-px text-[10px] font-semibold uppercase text-sky-700">{t('planned')}</span>}
                   </p>
                   <p className="truncate text-xs text-stone">{t(line.label)}</p>
+                  {line.details?.length > 0 && (
+                    <details className="mt-1 text-xs text-stone">
+                      <summary className="w-fit cursor-pointer hover:text-ink">
+                        {t('Price details')} ({line.details.length})
+                      </summary>
+                      <ul className="mt-2 space-y-2 border-l border-sand pl-3">
+                        {line.details.map((detail, index) => (
+                          <li key={`${detail.label}-${index}`}>
+                            <p className="font-medium text-soot">
+                              {t(detail.label || 'Price item')}: {money(detail.amount, currency, locale)}
+                            </p>
+                            {detail.quantity > 0 && detail.unitPrice != null && (
+                              <p>
+                                {detail.quantity} × {money(detail.unitPrice, currency, locale)} / {t(UNIT_LABELS[detail.unitLabel] || detail.unitLabel || detail.unit)}
+                              </p>
+                            )}
+                            <p>{detailStatus(detail, t)} · {t('Source')}: {t(detail.source || 'Unavailable')}</p>
+                            <p>
+                              {t('Price date')}: {detail.priceDate ? formatDate(detail.priceDate, 'd MMM yyyy', locale) : t('Unavailable')}
+                              {' · '}{t('Confidence')}: {t(detail.confidence || 'low')}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </div>
 
                 {isEditing ? (
@@ -181,7 +266,7 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
               <button onClick={saveLimit} disabled={busy} className="btn-secondary !py-1.5">{t('Set')}</button>
             </div>
             <p className="mt-2 text-[11px] text-stone">
-              {t('Set a ceiling at or above the realistic estimate. It includes contingency, manual costs, and planned activity prices.')}
+              {t('Your ceiling does not cap the estimate. The full estimate and any over-limit amount remain visible.')}
             </p>
             {budget.limit != null && (
               <div className="mt-2">
@@ -197,6 +282,22 @@ export default function BudgetPanel({ trip, budget, insights, onChange }) {
             )}
           </div>
         </div>
+
+        {scenario && (
+          <div className="card p-4">
+            <p className="eyebrow mb-3">{t('Estimated range')} · {t(BUDGET_LABEL[scenario.mode])}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {['low', 'typical', 'high'].map((key) => (
+                <div key={key} className={clsx('rounded-lg p-2', key === 'typical' ? 'bg-cream' : 'bg-white/60')}>
+                  <p className="text-[11px] uppercase text-stone">{t(key)}</p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums">{money(scenario[key].total, currency, locale)}</p>
+                  <p className="text-[10px] text-stone">{money(scenario[key].perPerson, currency, locale)} {t('per person')}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-stone">{t('Low and High vary unverified prices by -20% and +25%; contingency is added once.')}</p>
+          </div>
+        )}
 
         {insights?.length > 0 && (
           <div className="note">
