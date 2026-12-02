@@ -163,7 +163,11 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
                       <p className="font-medium leading-snug">{a.name}</p>
                       {a.description && <p className="mt-0.5 line-clamp-2 text-sm text-soot">{a.description}</p>}
                       <p className="mt-1 text-xs text-stone">
-                        {a.durationHours}h · {a.cost === 0 ? t('free') : money(convertCurrency(a.cost, currency), currency, locale)}
+                        {a.durationHours}h · {a.pricing?.status === 'unavailable'
+                          ? t('Price unavailable')
+                          : a.pricing?.status === 'free' || a.cost === 0
+                            ? t('free')
+                            : money(convertCurrency(a.cost, currency), currency, locale)}
                         {a.neighborhood && <> · {a.neighborhood}</>}
                         {a.bookingRequired && <span className="text-clay-500"> · book ahead</span>}
                       </p>
