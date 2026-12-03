@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { MessageSquare, Plus, Send, Users, Wallet, SearchCheck, PiggyBank } from 'lucide-react'
+import { BookOpen, MapPin, MessageSquare, Plus, Search, Send, Users, Wallet, SearchCheck, PiggyBank } from 'lucide-react'
 import clsx from 'clsx'
 import { useAuth } from '../../context/authContext'
 import { useLanguage } from '../../context/LanguageContext'
@@ -8,6 +8,7 @@ import { groupChatApi } from '../../services/api'
 import { Empty, ErrorBox, formatDate, PageHeader, Spinner } from '../ui'
 
 const displayName = (user, t = (text) => text) => user?.name || t('Traveler')
+const CHAT_LINK = /(https?:\/\/[^\s]+|\/(?:trips|explore)\/[^\s]+)/g
 
 function Avatar({ user, size = 'sm' }) {
   const { t } = useLanguage()
@@ -34,6 +35,24 @@ function Avatar({ user, size = 'sm' }) {
 
 function Message({ message, own }) {
   const { locale, t } = useLanguage()
+  const content = message.content.split(CHAT_LINK).map((part, index) => {
+    if (/^https?:\/\//i.test(part)) {
+      const label = part.includes('google.com/maps') ? t('Open map') : t('Open shared link')
+      return <a key={`${part}-${index}`} href={part} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">{label}</a>
+    }
+    if (/^\/(?:trips|explore)\//.test(part)) {
+      const label = part.includes('/split')
+        ? t('Open cost split')
+        : part.includes('tab=budget')
+          ? t('Open trip budget')
+          : part.startsWith('/explore/')
+            ? t('View destination')
+            : t('Open trip plan')
+      return <Link key={`${part}-${index}`} to={part} className="font-medium underline underline-offset-2">{label}</Link>
+    }
+    return <span key={index}>{part}</span>
+  })
+
   return (
     <div className={clsx('flex items-end gap-2', own ? 'justify-end' : 'justify-start')}>
       {!own && <Avatar user={message.sender} />}
@@ -45,10 +64,10 @@ function Message({ message, own }) {
             own ? 'rounded-br-md bg-ink text-paper' : 'rounded-bl-md border border-sand bg-white text-ink'
           )}
         >
-          {message.content}
+          {content}
         </p>
         <time className="mt-1 block px-1 text-[10px] text-stone" dateTime={message.createdAt}>
-          {formatDate(message.createdAt, 'p', locale)}
+          {formatDate(message.createdAt, 'MMM d, p', locale)}
         </time>
       </div>
       {own && <Avatar user={message.sender} />}
@@ -66,6 +85,7 @@ export default function GroupChat() {
   const [roomsRefresh, setRoomsRefresh] = useState(0)
   const [messageState, setMessageState] = useState({ roomId: '', items: [], error: null })
   const [messageText, setMessageText] = useState('')
+  const [roomQuery, setRoomQuery] = useState('')
   const [sending, setSending] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -91,6 +111,11 @@ export default function GroupChat() {
     }
   }, [roomsRefresh])
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setRoomsRefresh((current) => current + 1), 12000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const selectedRoomId = useMemo(() => {
     if (!rooms) return ''
     if (requestedRoomId && rooms.some((room) => room._id === requestedRoomId)) return requestedRoomId
@@ -106,6 +131,17 @@ export default function GroupChat() {
     () => rooms?.find((room) => room._id === selectedRoomId) || null,
     [rooms, selectedRoomId]
   )
+  const visibleRooms = useMemo(() => {
+    const query = roomQuery.trim().toLowerCase()
+    if (!query) return rooms || []
+    return (rooms || []).filter((room) => [
+      room.title,
+      room.destination?.name,
+      room.destination?.country,
+      room.owner?.name,
+      ...(room.members || []).map((member) => member.name),
+    ].some((value) => value?.toLowerCase().includes(query)))
+  }, [rooms, roomQuery])
 
   useEffect(() => {
     if (!selectedRoomId) return undefined
@@ -153,12 +189,14 @@ export default function GroupChat() {
   }, [messages, selectedRoomId])
 
   const selectRoom = (id) => {
+    setRooms((current) => current?.map((room) => (
+      room._id === id ? { ...room, unreadCount: 0 } : room
+    )))
     setSearchParams({ trip: id }, { replace: true })
   }
 
-  const send = async (event) => {
-    event.preventDefault()
-    const content = messageText.trim()
+  const sendContent = async (rawContent) => {
+    const content = rawContent.trim()
     if (!content || sending || !selectedRoomId) return
 
     setSending(true)
@@ -182,6 +220,32 @@ export default function GroupChat() {
     }
   }
 
+  const send = async (event) => {
+    event.preventDefault()
+    await sendContent(messageText)
+  }
+
+  const shareLocation = () => {
+    const destination = activeRoom?.destination
+    if (!destination) return
+    const { lat, lng } = destination.coordinates || {}
+    const hasCoordinates = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0)
+    const query = hasCoordinates
+      ? `${lat},${lng}`
+      : [destination.name, destination.country].filter(Boolean).join(', ')
+    const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+    sendContent(`${t('Destination location')}: ${mapUrl}`)
+  }
+
+  const shareTripPlan = () => {
+    if (activeRoom) sendContent(`${t('Shared trip plan')}: /trips/${activeRoom._id}`)
+  }
+
+  const shareBudget = () => {
+    if (!activeRoom) return
+    sendContent(`${t('Budget discussion')}: /trips/${activeRoom._id}?tab=budget · /trips/${activeRoom._id}/split`)
+  }
+
   const invite = async (event) => {
     event.preventDefault()
     if (!inviteEmail.trim() || inviting || !activeRoom) return
@@ -203,30 +267,48 @@ export default function GroupChat() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <PageHeader eyebrow="Travel together" title="Group chat">
+      <PageHeader
+        eyebrow="Travel together"
+        title="Group chat"
+        aside={<Link to="/trips/new" className="btn-primary"><Plus size={16} /> {t('Create group trip')}</Link>}
+      >
         A separate space to coordinate with everyone on a trip.
       </PageHeader>
 
-      {roomsError ? (
-        <ErrorBox error={roomsError} onRetry={() => setRoomsRefresh((current) => current + 1)} />
-      ) : !rooms ? (
-        <Spinner label="Loading your group chats…" />
+      {roomsError && rooms && <div className="mb-4"><ErrorBox error={roomsError} onRetry={() => setRoomsRefresh((current) => current + 1)} /></div>}
+      {!rooms ? (
+        roomsError
+          ? <ErrorBox error={roomsError} onRetry={() => setRoomsRefresh((current) => current + 1)} />
+          : <Spinner label="Loading your group chats…" />
       ) : rooms.length === 0 ? (
-        <Empty title="No group chats yet" illustration="💬" action={<Link to="/trips/new" className="btn-primary">{t('Plan a trip')}</Link>}>
-          Group chats are created for trips. Invite other travelers from a trip chat to get everyone talking.
+        <Empty title="No group chats yet" illustration="💬" action={<Link to="/trips/new" className="btn-primary"><Plus size={16} /> {t('Create group trip')}</Link>}>
+          Group chats belong to trips. Create a trip to open its shared conversation, then invite travelers.
         </Empty>
       ) : (
-        <section className="grid min-h-[620px] overflow-hidden rounded-2xl border border-sand/70 bg-white/80 shadow-soft md:grid-cols-[280px_minmax(0,1fr)]">
-          <aside className="border-b border-sand/70 bg-cream/50 md:border-b-0 md:border-r">
+        <section className="depth-panel grid min-h-[620px] overflow-hidden rounded-2xl border border-sand/70 bg-white/80 md:h-[78vh] md:max-h-[900px] md:grid-cols-[280px_minmax(0,1fr)]">
+          <aside className="border-b border-sand/70 bg-cream/50 md:flex md:min-h-0 md:flex-col md:overflow-hidden md:border-b-0 md:border-r">
             <div className="flex items-center justify-between border-b border-sand/70 px-4 py-4">
               <div>
                 <h2 className="font-semibold">{t('Your trip groups')}</h2>
                 <p className="mt-0.5 text-xs text-stone">{rooms.length} {t(rooms.length === 1 ? 'conversation' : 'conversations')}</p>
               </div>
-              <MessageSquare size={18} className="text-clay-600" />
+              <Link to="/trips/new" className="grid h-9 w-9 place-items-center rounded-full bg-white text-clay-700 hover:bg-cream" aria-label={t('Create group trip')}>
+                <Plus size={17} />
+              </Link>
             </div>
-            <div className="flex gap-2 overflow-x-auto p-3 md:block md:space-y-1 md:overflow-visible">
-              {rooms.map((room) => (
+            <label className="relative block px-3 pt-3">
+              <Search size={15} className="absolute left-6 top-1/2 mt-1.5 -translate-y-1/2 text-stone" />
+              <input
+                type="search"
+                className="input !pl-9 !py-2 text-sm"
+                value={roomQuery}
+                onChange={(event) => setRoomQuery(event.target.value)}
+                placeholder={t('Search trip groups')}
+                aria-label={t('Search trip groups')}
+              />
+            </label>
+            <div className="flex gap-2 overflow-x-auto p-3 md:block md:min-h-0 md:flex-1 md:space-y-1 md:overflow-x-hidden md:overflow-y-auto">
+              {visibleRooms.map((room) => (
                 <button
                   key={room._id}
                   type="button"
@@ -236,7 +318,14 @@ export default function GroupChat() {
                     selectedRoomId === room._id ? 'bg-ink text-paper' : 'hover:bg-white'
                   )}
                 >
-                  <span className="block truncate text-sm font-semibold">{room.title || room.destination?.name || t('Trip chat')}</span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="block truncate text-sm font-semibold">{room.title || room.destination?.name || t('Trip chat')}</span>
+                    {room._id !== selectedRoomId && room.unreadCount > 0 && (
+                      <span className={clsx('grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[10px] font-semibold', selectedRoomId === room._id ? 'bg-paper text-ink' : 'bg-clay-600 text-white')} aria-label={t('{count} unread messages', { count: room.unreadCount })}>
+                        {room.unreadCount > 99 ? '99+' : room.unreadCount}
+                      </span>
+                    )}
+                  </span>
                   <span className={clsx('mt-1 block truncate text-xs', selectedRoomId === room._id ? 'text-paper/70' : 'text-stone')}>
                     {room.destination?.name}{room.destination?.country ? `, ${room.destination.country}` : ''}
                   </span>
@@ -245,6 +334,7 @@ export default function GroupChat() {
                   </span>
                 </button>
               ))}
+              {visibleRooms.length === 0 && <p className="px-2 py-4 text-xs text-stone">{t('No groups match that search.')}</p>}
             </div>
           </aside>
 
@@ -258,6 +348,9 @@ export default function GroupChat() {
                       <Users size={13} /> {activeRoom.owner?.name || t('Trip owner')} {t('and')} {activeRoom.members?.length || 0} {t('invited')}
                     </p>
                   </div>
+                  <Link to={`/trips/${activeRoom._id}`} className="btn-secondary !py-1.5">
+                    <BookOpen size={15} /> {t('Open trip plan')}
+                  </Link>
                   <Link to={`/trips/${activeRoom._id}/split`} className="btn-secondary !py-1.5">
                     <Wallet size={15} /> {t('Split costs')}
                   </Link>
@@ -303,9 +396,20 @@ export default function GroupChat() {
                     </span>
                   ))}
                 </div>
+                <div className="mt-3 flex flex-wrap gap-2" aria-label={t('Share trip details')}>
+                  <button type="button" className="btn-secondary !py-1.5" onClick={shareLocation} disabled={!activeRoom.destination}>
+                    <MapPin size={14} /> {t('Share location')}
+                  </button>
+                  <button type="button" className="btn-secondary !py-1.5" onClick={shareTripPlan}>
+                    <BookOpen size={14} /> {t('Share itinerary')}
+                  </button>
+                  <button type="button" className="btn-secondary !py-1.5" onClick={shareBudget}>
+                    <Wallet size={14} /> {t('Discuss budget')}
+                  </button>
+                </div>
               </header>
 
-              <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6" role="log" aria-live="polite" aria-relevant="additions">
                 {messagesError && <ErrorBox error={messagesError} />}
                 {messages.length === 0 && !messagesError ? (
                   <div className="flex h-full min-h-56 flex-col items-center justify-center text-center">

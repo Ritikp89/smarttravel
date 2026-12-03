@@ -110,6 +110,7 @@ export const itineraryApi = {
 }
 
 export const budgetApi = {
+  preview: (body) => api.post('/trips/budget-preview', body).then((r) => r.data),
   estimate: (tripId, body = {}) => api.post(`/trips/${tripId}/budget`, body).then((r) => r.data),
   get: (tripId) => api.get(`/trips/${tripId}/budget`).then((r) => r.data),
   update: (tripId, body) => api.put(`/trips/${tripId}/budget`, body).then((r) => r.data),
@@ -123,6 +124,8 @@ export const identityVerificationApi = {
 
 export const soloTravelerApi = {
   trips: () => api.get('/solo-travelers/trips').then((r) => r.data.trips),
+  privacy: () => api.get('/solo-travelers/privacy').then((r) => r.data.privacy),
+  updatePrivacy: (privacy) => api.patch('/solo-travelers/privacy', { privacy }).then((r) => r.data.privacy),
   setVisibility: (tripId, enabled) =>
     api.patch(`/solo-travelers/trips/${tripId}/visibility`, { enabled }).then((r) => r.data),
   candidates: (tripId) => api.get(`/solo-travelers/trips/${tripId}/candidates`).then((r) => r.data.candidates),
@@ -148,14 +151,16 @@ export const feedbackApi = {
 }
 
 export const searchApi = {
-  search: (q) => api.get('/search', { params: { q } }).then((r) => r.data),
+  search: (q, filters = {}) => api.get('/search', { params: { q, ...filters } }).then((r) => r.data),
 }
 
 export const creatorItineraryApi = {
-  list: () => api.get('/creator-itineraries').then((r) => r.data),
+  list: (params = {}) => api.get('/creator-itineraries', { params }).then((r) => r.data),
   get: (id) => api.get(`/creator-itineraries/${id}`).then((r) => r.data),
   create: (body) => api.post('/creator-itineraries', body).then((r) => r.data.itinerary),
   update: (id, body) => api.put(`/creator-itineraries/${id}`, body).then((r) => r.data.itinerary),
+  toggleLike: (id) => api.post(`/creator-itineraries/${id}/like`).then((r) => r.data),
+  toggleSave: (id) => api.post(`/creator-itineraries/${id}/save`).then((r) => r.data),
 }
 
 export default api

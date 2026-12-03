@@ -10,6 +10,9 @@ const {
   sharedInterests,
   isEligibleSoloTrip,
   tripPairKey,
+  BUDDY_PRIVACY_DEFAULTS,
+  normalizeBuddyPrivacy,
+  projectBuddyProfile,
 } = require('../services/soloTravelerMatchingService');
 
 const ACTIVITY_TYPES = ['day_tour', 'meal', 'shared_ride'];
@@ -65,7 +68,7 @@ const getCandidates = async (trip, user) => {
       startDate: { $lte: trip.endDate },
       endDate: { $gte: trip.startDate },
     })
-      .select('user destination startDate endDate interests members travelers matchingEnabled status')
+      .select('user destination startDate endDate interests budgetLevel pace members travelers matchingEnabled status')
       .populate('destination', 'name country')
       .sort({ startDate: 1 })
       .limit(500)
@@ -87,7 +90,7 @@ const getCandidates = async (trip, user) => {
     'identityVerification.ageBand': user.identityVerification.ageBand,
     blockedTravelers: { $nin: [user._id] },
   })
-    .select('name avatarColor preferences.interests identityVerification.ageBand')
+    .select('name avatarColor preferences.interests identityVerification.ageBand travelBuddyPrivacy')
     .lean();
   const usersById = new Map(candidateUsers.map((candidate) => [String(candidate._id), candidate]));
   const currentInterests = [...(user.preferences?.interests || []), ...(trip.interests || [])];
@@ -107,25 +110,23 @@ const getCandidates = async (trip, user) => {
     })
     .map((candidateTrip) => {
       const candidateUser = usersById.get(String(candidateTrip.user));
+      const interests = sharedInterests(
+        currentInterests,
+        [...(candidateUser.preferences?.interests || []), ...(candidateTrip.interests || [])]
+      );
       return {
         tripId: candidateTrip._id,
-        firstName: candidateUser.name.trim().split(/\s+/)[0] || 'Traveler',
-        avatarColor: candidateUser.avatarColor,
-        ageBand: candidateUser.identityVerification.ageBand,
-        city: candidateTrip.destination.name,
-        country: candidateTrip.destination.country,
-        startDate: candidateTrip.startDate,
-        endDate: candidateTrip.endDate,
-        sharedInterests: sharedInterests(
-          currentInterests,
-          [...(candidateUser.preferences?.interests || []), ...(candidateTrip.interests || [])]
-        ),
+        ...projectBuddyProfile(candidateUser, candidateTrip, interests),
       };
     })
-    .sort((first, second) =>
-      second.sharedInterests.length - first.sharedInterests.length
-      || new Date(first.startDate) - new Date(second.startDate)
-    );
+    .sort((first, second) => {
+      const firstInterestScore = first.visibility.showInterests ? first.sharedInterests.length : 0;
+      const secondInterestScore = second.visibility.showInterests ? second.sharedInterests.length : 0;
+      const interestDifference = secondInterestScore - firstInterestScore;
+      if (interestDifference) return interestDifference;
+      if (!first.visibility.showDates || !second.visibility.showDates) return 0;
+      return new Date(first.startDate) - new Date(second.startDate);
+    });
 };
 
 const listTrips = asyncHandler(async (req, res) => {
@@ -150,6 +151,30 @@ const listTrips = asyncHandler(async (req, res) => {
       matchingEnabled: trip.matchingEnabled,
     })),
   });
+});
+
+const getPrivacy = asyncHandler(async (req, res) => {
+  res.json({ privacy: normalizeBuddyPrivacy(req.user) });
+});
+
+const updatePrivacy = asyncHandler(async (req, res) => {
+  const updates = req.body.privacy;
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    throw new ApiError(400, 'Provide traveler profile privacy settings');
+  }
+
+  const allowedFields = new Set(Object.keys(BUDDY_PRIVACY_DEFAULTS));
+  const entries = Object.entries(updates);
+  if (!entries.length || entries.some(([field, value]) => !allowedFields.has(field) || typeof value !== 'boolean')) {
+    throw new ApiError(400, 'Traveler privacy settings must contain valid boolean fields');
+  }
+
+  req.user.travelBuddyPrivacy = {
+    ...normalizeBuddyPrivacy(req.user),
+    ...updates,
+  };
+  await req.user.save();
+  res.json({ privacy: normalizeBuddyPrivacy(req.user) });
 });
 
 const setTripVisibility = asyncHandler(async (req, res) => {
@@ -234,24 +259,21 @@ const sendRequest = asyncHandler(async (req, res) => {
 
 const populateMatch = (query) =>
   query
-    .populate('requester', 'name avatarColor preferences.interests identityVerification.ageBand')
-    .populate('recipient', 'name avatarColor preferences.interests identityVerification.ageBand')
+    .populate('requester', 'name avatarColor preferences.interests identityVerification.ageBand travelBuddyPrivacy blockedTravelers')
+    .populate('recipient', 'name avatarColor preferences.interests identityVerification.ageBand travelBuddyPrivacy blockedTravelers')
     .populate({
       path: 'requesterTrip',
-      select: 'destination startDate endDate interests',
+      select: 'destination startDate endDate interests budgetLevel pace',
       populate: { path: 'destination', select: 'name country' },
     })
     .populate({
       path: 'recipientTrip',
-      select: 'destination startDate endDate interests',
+      select: 'destination startDate endDate interests budgetLevel pace',
       populate: { path: 'destination', select: 'name country' },
     })
-    .populate('messages.sender', 'name avatarColor');
-
-const firstName = (name) => name?.trim().split(/\s+/)[0] || 'Traveler';
+    .populate('messages.sender', 'name avatarColor travelBuddyPrivacy');
 
 const serializeMatch = (match, currentUserId) => {
-  const requesterId = String(match.requester._id);
   const incoming = String(match.recipient._id) === currentUserId;
   const otherUser = incoming ? match.requester : match.recipient;
   const otherTrip = incoming ? match.requesterTrip : match.recipientTrip;
@@ -260,6 +282,7 @@ const serializeMatch = (match, currentUserId) => {
     [...(match.requester.preferences?.interests || []), ...(match.requesterTrip.interests || [])],
     [...(match.recipient.preferences?.interests || []), ...(match.recipientTrip.interests || [])]
   );
+  const otherProfile = projectBuddyProfile(otherUser, otherTrip, interests);
 
   return {
     _id: match._id,
@@ -268,25 +291,20 @@ const serializeMatch = (match, currentUserId) => {
     activityType: match.activityType,
     introMessage: match.introMessage,
     createdAt: match.createdAt,
-    otherTraveler: {
-      firstName: firstName(otherUser.name),
-      avatarColor: otherUser.avatarColor,
-      ageBand: otherUser.identityVerification?.ageBand,
-      sharedInterests: interests,
-    },
+    otherTraveler: otherProfile,
     city: ownTrip.destination?.name,
     country: ownTrip.destination?.country,
     startDate: ownTrip.startDate,
     endDate: ownTrip.endDate,
     otherTrip: {
-      startDate: otherTrip.startDate,
-      endDate: otherTrip.endDate,
+      startDate: otherProfile.startDate,
+      endDate: otherProfile.endDate,
     },
     messages: match.status === 'accepted'
       ? match.messages.slice(-100).map((message) => ({
         _id: message._id,
         isMine: String(message.sender?._id) === currentUserId,
-        senderName: firstName(message.sender?.name),
+        senderName: projectBuddyProfile(message.sender, null).firstName || 'Traveler',
         content: message.content,
         createdAt: message.createdAt,
       }))
@@ -300,7 +318,15 @@ const listRequests = asyncHandler(async (req, res) => {
     SoloTravelerMatch.find({ $or: [{ requester: req.user._id }, { recipient: req.user._id }] })
       .sort({ updatedAt: -1 })
   ).lean();
-  res.json({ matches: matches.map((match) => serializeMatch(match, userId)) });
+  const visibleMatches = matches.filter((match) => {
+    if (match.status === 'blocked') return false;
+    const otherUser = String(match.requester._id) === userId ? match.recipient : match.requester;
+    const otherUserId = String(otherUser._id);
+    const blockedByCurrentUser = (req.user.blockedTravelers || []).some((id) => String(id) === otherUserId);
+    const blockedByOtherUser = (otherUser.blockedTravelers || []).some((id) => String(id) === userId);
+    return !blockedByCurrentUser && !blockedByOtherUser;
+  });
+  res.json({ matches: visibleMatches.map((match) => serializeMatch(match, userId)) });
 });
 
 const isStillEligibleMatch = async (match) => {
@@ -381,7 +407,7 @@ const sendMessage = asyncHandler(async (req, res) => {
     message: {
       _id: message._id,
       isMine: true,
-      senderName: firstName(req.user.name),
+      senderName: projectBuddyProfile(req.user, null).firstName || 'Traveler',
       content: message.content,
       createdAt: message.createdAt,
     },
@@ -417,6 +443,8 @@ const reportTraveler = asyncHandler(async (req, res) => {
 
 module.exports = {
   listTrips,
+  getPrivacy,
+  updatePrivacy,
   setTripVisibility,
   listCandidates,
   sendRequest,

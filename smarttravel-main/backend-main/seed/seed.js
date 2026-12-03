@@ -55,7 +55,19 @@ const seed = async () => {
       console.warn(`  skipping activities for unknown destination "${slug}"`);
       continue;
     }
-    list.forEach((a) => activityDocs.push({ ...a, destination: dest._id }));
+    list.forEach((a) => activityDocs.push({
+      ...a,
+      destination: dest._id,
+      pricing: {
+        status: a.cost === 0 ? 'free' : 'priced',
+        amount: a.cost,
+        currency: 'USD',
+        unit: 'per_person',
+        source: 'Smart Travel activity catalogue (unverified estimate)',
+        confidence: 'low',
+        verified: false,
+      },
+    }));
   }
   await Activity.insertMany(activityDocs);
 

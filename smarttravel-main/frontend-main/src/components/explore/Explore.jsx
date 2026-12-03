@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, ExternalLink, MapPin } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Compass, ExternalLink, MapPin } from 'lucide-react'
 import { destinationApi, externalApi } from '../../services/api'
 import { useAuth } from '../../context/authContext'
 import { useLanguage } from '../../context/LanguageContext'
+import { normalizeCurrency } from '../../services/currency'
 import DestinationCard from './DestinationCard'
 import FilterBar from './FilterBar'
 import VerifiedTravelOptions from './VerifiedTravelOptions'
-import { Empty, ErrorBox, PageHeader, Spinner } from '../ui'
+import { Empty, ErrorBox, Spinner } from '../ui'
+import '../home/home.css'
+import './explore.css'
+
+const TravelGlobe = lazy(() => import('../home/TravelGlobe'))
 
 export default function Explore() {
   const { user, isAuthed } = useAuth()
@@ -23,7 +28,12 @@ export default function Explore() {
   const [worldwideLoading, setWorldwideLoading] = useState(false)
   const [worldwideError, setWorldwideError] = useState(null)
   const worldwideRequest = useRef(0)
+  const destinationRequest = useRef(0)
   const worldwideSection = useRef(null)
+  const defaultBudgetLevel = ['budget', 'mid', 'luxury'].includes(user?.preferences?.budgetLevel)
+    ? user.preferences.budgetLevel
+    : 'mid'
+  const currency = normalizeCurrency(user?.preferences?.currency)
 
   const filters = useMemo(
     () => ({
@@ -31,8 +41,22 @@ export default function Explore() {
       region: params.get('region') || '',
       tag: params.get('tag') || '',
       sort: params.get('sort') || 'popular',
+      budgetLevel: params.get('budgetLevel') || defaultBudgetLevel,
+      maxDaily: params.get('maxDaily') || '',
+      season: params.get('season') || '',
     }),
-    [params]
+    [defaultBudgetLevel, params]
+  )
+  const apiFilters = useMemo(
+    () => ({
+      q: filters.q,
+      region: filters.region,
+      tag: filters.tag,
+      sort: filters.sort,
+      budgetLevel: filters.budgetLevel,
+      maxDaily: filters.maxDaily || undefined,
+    }),
+    [filters.budgetLevel, filters.maxDaily, filters.q, filters.region, filters.sort, filters.tag]
   )
 
   const setFilters = (next) => {
@@ -54,19 +78,41 @@ export default function Explore() {
 
   // debounce the search box a touch so we're not hammering the API per keystroke
   useEffect(() => {
+    const requestId = ++destinationRequest.current
     setLoading(true)
     setError(null)
     const t = setTimeout(() => {
       destinationApi
-        .list({ ...filters, budgetLevel: user?.preferences?.budgetLevel })
-        .then(setData)
-        .catch(setError)
-        .finally(() => setLoading(false))
+        .list(apiFilters)
+        .then((result) => {
+          if (requestId === destinationRequest.current) setData(result)
+        })
+        .catch((requestError) => {
+          if (requestId === destinationRequest.current) setError(requestError)
+        })
+        .finally(() => {
+          if (requestId === destinationRequest.current) setLoading(false)
+        })
     }, filters.q ? 300 : 0)
-    return () => clearTimeout(t)
-  }, [filters, user?.preferences?.budgetLevel])
+    return () => {
+      clearTimeout(t)
+      if (requestId === destinationRequest.current) destinationRequest.current += 1
+    }
+  }, [apiFilters, filters.q])
 
-  const list = data?.destinations || []
+  const list = useMemo(() => data?.destinations || [], [data])
+  const visibleList = useMemo(() => {
+    if (filters.season !== 'best-now') return list
+    const month = new Date().getMonth() + 1
+    return list.filter((destination) => destination.bestMonths?.includes(month))
+  }, [filters.season, list])
+  const globeDestinations = useMemo(
+    () => visibleList.filter((destination) =>
+      Number.isFinite(Number(destination.coordinates?.lat))
+      && Number.isFinite(Number(destination.coordinates?.lng))
+    ).slice(0, 7),
+    [visibleList]
+  )
   const searchWorldwide = async () => {
     const query = filters.q.trim()
     if (query.length < 2 || !isAuthed) return
@@ -108,12 +154,42 @@ export default function Explore() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <PageHeader eyebrow="Explore" title="Where to next?">
-        {user?.preferences?.interests?.length
-          ? t('Match scores are based on your interest in {interests}.', { interests: user.preferences.interests.slice(0, 3).map((interest) => t(interest)).join(', ') })
-          : 'Explore destinations around the world, with practical costs and local highlights. Log in to see how each one matches you.'}
-      </PageHeader>
+    <div className="explore-page mx-auto max-w-7xl px-5 py-10 sm:px-8">
+      <header className="explore-intro">
+        <div>
+          <p className="eyebrow">{t('The world, within reach')}</p>
+          <h1>{t('Find a place that feels like yours.')}</h1>
+          <p>
+            {user?.preferences?.interests?.length
+              ? t('Match scores are based on your interest in {interests}.', { interests: user.preferences.interests.slice(0, 3).map((interest) => t(interest)).join(', ') })
+              : t('Explore destinations around the world, with practical costs and local highlights. Log in to see how each one matches you.')}
+          </p>
+        </div>
+        <span className="explore-intro__note">{t('Find your somewhere')}</span>
+      </header>
+
+      <section className="explore-discovery" aria-label={t('Interactive destination globe')}>
+        <div className="explore-discovery__copy">
+          <p className="eyebrow">{t('Explore at a different scale')}</p>
+          <h2>{t('A world of places, ready to discover.')}</h2>
+          <p>{t('Drag to rotate, zoom to explore, or choose a marker to open destination details.')}</p>
+          <a href="#explore-results" className="explore-discovery__link">
+            {t('Browse destinations')} <ArrowRight size={16} />
+          </a>
+          <span className="explore-discovery__hint"><Compass size={15} /> {t('Routes and markers come from the destination catalog')}</span>
+        </div>
+        <div className="explore-discovery__globe">
+          {globeDestinations.length > 0 ? (
+            <Suspense fallback={<div className="explore-globe-loading" aria-label={t('Loading the interactive globe')} />}>
+              <TravelGlobe destinations={globeDestinations} />
+            </Suspense>
+          ) : loading ? (
+            <div className="explore-globe-loading" aria-label={t('Loading destinations')} />
+          ) : (
+            <p className="explore-globe-empty">{t('The globe will appear when destinations with map coordinates are available.')}</p>
+          )}
+        </div>
+      </section>
 
       <FilterBar
         filters={filters}
@@ -122,30 +198,60 @@ export default function Explore() {
         onSearchWorldwide={searchWorldwide}
         worldwideLoading={worldwideLoading}
         isAuthed={isAuthed}
+        currency={currency}
+        defaultBudgetLevel={defaultBudgetLevel}
       />
       <div className="mt-6">
         <VerifiedTravelOptions />
       </div>
 
-      <div className="mt-8">
+      {filters.sort === 'popular' && !filters.q && visibleList.length > 0 && (
+        <section className="explore-trending" aria-label={t('Popular and trending places')}>
+          <div className="explore-trending__heading">
+            <p className="eyebrow">{t('From destination popularity')}</p>
+            <h2>{t('Popular and trending')}</h2>
+          </div>
+          <div className="explore-trending__places">
+            {visibleList.slice(0, 4).map((destination, index) => (
+              <Link
+                key={destination._id}
+                to={`/explore/${destination.slug}`}
+                className="explore-trend"
+              >
+                <span className="explore-trend__rank">0{index + 1}</span>
+                <span>
+                  <strong>{destination.name}</strong>
+                  <small>{destination.country}</small>
+                </span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div id="explore-results" className="mt-9 scroll-mt-24">
         {loading && !data ? (
           <Spinner label="Fetching destinations…" />
         ) : error ? (
           <ErrorBox error={error} onRetry={() => setFilters({ ...filters })} />
-        ) : list.length === 0 ? (
+        ) : visibleList.length === 0 ? (
           <Empty title="Nothing matched that" illustration="🗺">
-            Try a broader search, or clear the filters. We're adding destinations as we go.
+            {filters.season === 'best-now'
+              ? t('No destinations in these results are marked as best to visit this month. Try another season or clear the filter.')
+              : t("Try a broader search, or clear the filters. We're adding destinations as we go.")}
           </Empty>
         ) : (
           <>
             <p className="mb-4 text-sm text-stone">
-              {t(list.length === 1 ? '{count} place' : '{count} places', { count: list.length })}
+              {t(visibleList.length === 1 ? '{count} place' : '{count} places', { count: visibleList.length })}
               {filters.tag && <> {t('tagged')} <span className="text-ink">{t(filters.tag)}</span></>}
+              {filters.season === 'best-now' && <> · {t('best this month')}</>}
               {loading && <span className="ml-2 animate-pulse">{t('updating…')}</span>}
             </p>
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {list.map((d) => (
-                <DestinationCard key={d._id} destination={d} onDelete={removeDestination} />
+              {visibleList.map((d) => (
+                <DestinationCard key={d._id} destination={d} budgetLevel={filters.budgetLevel} onDelete={removeDestination} />
               ))}
             </div>
           </>

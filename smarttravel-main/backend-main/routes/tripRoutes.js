@@ -1,6 +1,7 @@
 const express = require('express');
 const { listTrips, createTrip, getTrip, updateTrip, deleteTrip, analyseTrip } = require('../controllers/tripController');
 const { protect } = require('../middleware/auth');
+const { preview } = require('../controllers/budgetController');
 const itineraryRoutes = require('./itineraryRoutes');
 const budgetRoutes = require('./budgetRoutes');
 const groupSplitRoutes = require('./groupSplitRoutes');
@@ -12,6 +13,7 @@ const router = express.Router();
 router.use(protect);
 
 router.route('/').get(listTrips).post(createTrip);
+router.post('/budget-preview', preview);
 router.route('/:id').get(getTrip).put(updateTrip).delete(deleteTrip);
 router.get('/:id/analysis', analyseTrip);
 

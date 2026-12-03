@@ -4,6 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
+        travel: {
+          cream: '#F5EFE6',
+          sand: '#E8DCC8',
+          terracotta: '#C65D3B',
+          ink: '#2B2118',
+        },
         paper: '#faf6ef',
         cream: '#f3ecdf',
         sand: '#e6dbc7',
@@ -19,6 +25,15 @@ export default {
           500: '#c9532a',
           600: '#b04322',
           700: '#8f351d',
+        },
+        spacing: {
+          'travel-1': '0.25rem',
+          'travel-2': '0.5rem',
+          'travel-3': '0.75rem',
+          'travel-4': '1rem',
+          'travel-6': '1.5rem',
+          'travel-8': '2rem',
+          'travel-12': '3rem',
         },
         moss: {
           50: '#f1f5ee',
@@ -45,6 +60,10 @@ export default {
       },
       borderRadius: {
         xl2: '1.25rem',
+        'travel-sm': '0.75rem',
+        'travel-card': '1.25rem',
+        'travel-panel': '1.75rem',
+        'travel-pill': '9999px',
       },
       keyframes: {
         rise: {

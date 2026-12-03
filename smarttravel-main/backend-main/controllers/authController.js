@@ -11,6 +11,49 @@ const sendAuth = (res, user, status = 200) => {
   res.status(status).json({ token: signToken(user._id), user: user.toSafeObject() });
 };
 
+const sanitizeProfileUpdates = (body) => {
+  const updates = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 60) {
+      throw new ApiError(400, 'Name must be between 1 and 60 characters');
+    }
+    updates.name = body.name.trim();
+  }
+
+  if (body.bio !== undefined) {
+    if (typeof body.bio !== 'string' || body.bio.trim().length > 240) {
+      throw new ApiError(400, 'Biography must be 240 characters or fewer');
+    }
+    updates.bio = body.bio.trim();
+  }
+
+  ['avatarUrl', 'coverImageUrl'].forEach((field) => {
+    if (body[field] === undefined) return;
+    if (typeof body[field] !== 'string' || body[field].trim().length > 2048) {
+      throw new ApiError(400, 'Profile image URLs must be valid HTTPS URLs');
+    }
+
+    const value = body[field].trim();
+    if (!value) {
+      updates[field] = '';
+      return;
+    }
+
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new ApiError(400, 'Profile image URLs must be valid HTTPS URLs');
+    }
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
+      throw new ApiError(400, 'Profile image URLs must be valid HTTPS URLs');
+    }
+    updates[field] = value;
+  });
+
+  return updates;
+};
+
 // POST /api/auth/register
 const register = asyncHandler(async (req, res) => {
   const { name, email, password, preferences } = req.body;
@@ -45,9 +88,9 @@ const getMe = asyncHandler(async (req, res) => {
 // PUT /api/auth/me
 const updateMe = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id);
-  const { name, preferences, password, currentPassword } = req.body;
+  const { preferences, password, currentPassword } = req.body;
 
-  if (name !== undefined) user.name = name;
+  Object.assign(user, sanitizeProfileUpdates(req.body));
   if (preferences) {
     const previousCurrency = user.preferences?.currency || 'INR';
     user.preferences = { ...user.preferences.toObject(), ...preferences };
@@ -59,6 +102,31 @@ const updateMe = asyncHandler(async (req, res) => {
         const toCurrency = normalizeCurrency(selectedCurrency);
         budget.lines.forEach((line) => {
           line.amount = convertAmount(line.amount, fromCurrency, toCurrency);
+          if (line.unitPrice != null) line.unitPrice = convertAmount(line.unitPrice, fromCurrency, toCurrency);
+          line.priceCurrency = toCurrency;
+          if (line.range) {
+            ['low', 'typical', 'high'].forEach((key) => {
+              line.range[key] = convertAmount(line.range[key], fromCurrency, toCurrency);
+            });
+          }
+          (line.details || []).forEach((detail) => {
+            detail.amount = convertAmount(detail.amount, fromCurrency, toCurrency);
+            if (detail.unitPrice != null) detail.unitPrice = convertAmount(detail.unitPrice, fromCurrency, toCurrency);
+            detail.priceCurrency = toCurrency;
+            if (detail.range) {
+              ['low', 'typical', 'high'].forEach((key) => {
+                detail.range[key] = convertAmount(detail.range[key], fromCurrency, toCurrency);
+              });
+            }
+          });
+        });
+        (budget.scenarios || []).forEach((scenario) => {
+          ['low', 'typical', 'high'].forEach((range) => {
+            if (!scenario[range]) return;
+            ['subtotal', 'contingency', 'total', 'perPerson', 'perDay'].forEach((key) => {
+              scenario[range][key] = convertAmount(scenario[range][key], fromCurrency, toCurrency);
+            });
+          });
         });
         if (budget.limit != null) {
           budget.limit = convertAmount(budget.limit, fromCurrency, toCurrency);
@@ -82,6 +150,7 @@ const updateMe = asyncHandler(async (req, res) => {
   }
 
   await user.save();
+  await user.populate('savedDestinations', 'name country slug image tagline');
   res.json({ user: user.toSafeObject() });
 });
 
@@ -98,4 +167,4 @@ const toggleSaved = asyncHandler(async (req, res) => {
   res.json({ saved: idx < 0, savedDestinations: user.savedDestinations });
 });
 
-module.exports = { register, login, getMe, updateMe, toggleSaved };
+module.exports = { register, login, getMe, updateMe, toggleSaved, sanitizeProfileUpdates };

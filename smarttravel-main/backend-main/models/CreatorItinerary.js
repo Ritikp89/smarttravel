@@ -54,6 +54,8 @@ const creatorItinerarySchema = new mongoose.Schema(
         message: 'A route can have up to 30 stops',
       },
     },
+    likes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    savedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     status: { type: String, enum: ['draft', 'published'], default: 'draft', index: true },
     publishedAt: { type: Date, default: null },
   },

@@ -1,6 +1,8 @@
 const express = require('express');
 const {
   listTrips,
+  getPrivacy,
+  updatePrivacy,
   setTripVisibility,
   listCandidates,
   sendRequest,
@@ -16,6 +18,8 @@ const router = express.Router();
 
 router.use(protect);
 router.get('/trips', listTrips);
+router.get('/privacy', getPrivacy);
+router.patch('/privacy', updatePrivacy);
 router.patch('/trips/:tripId/visibility', setTripVisibility);
 router.get('/trips/:tripId/candidates', listCandidates);
 router.post('/trips/:tripId/requests', sendRequest);

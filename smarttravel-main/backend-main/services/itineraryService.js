@@ -131,7 +131,14 @@ const buildItinerary = async (trip) => {
         description,
         interests: trip.interests?.length ? trip.interests : ['culture', 'food'],
         durationHours,
-        cost: category === 'food' ? 15 : category === 'shopping' ? 20 : 10,
+        cost: 0,
+        pricing: {
+          status: 'unavailable',
+          unit: 'per_person',
+          source: 'Generated itinerary placeholder',
+          confidence: 'low',
+          verified: false,
+        },
         preferredTime,
         rating: 4.3,
         destination: destinationId,
@@ -150,10 +157,10 @@ const buildItinerary = async (trip) => {
     const existingCategories = new Set(activities.map((activity) => activity.category));
     const fallbackActivities = [
       { name: 'Explore the city centre', category: 'sightseeing', description: 'Explore the main streets, landmarks, and neighbourhood around the centre.', interests: ['culture', 'history'], durationHours: 2.5, cost: 0, preferredTime: 'morning', rating: 4.2 },
-      { name: 'Local food walk', category: 'food', description: 'Try local dishes at a market, cafe, or favourite neighbourhood restaurant.', interests: ['food'], durationHours: 2, cost: 25, preferredTime: 'afternoon', rating: 4.3 },
+      { name: 'Local food walk', category: 'food', description: 'Try local dishes at a market, cafe, or favourite neighbourhood restaurant.', interests: ['food'], durationHours: 2, cost: 0, preferredTime: 'afternoon', rating: 4.3 },
       { name: 'Park and neighbourhood walk', category: 'outdoors', description: 'Take a relaxed walk through a nearby park or scenic neighbourhood.', interests: ['nature', 'wellness'], durationHours: 2, cost: 0, preferredTime: 'morning', rating: 4.2 },
-      { name: 'Museum or cultural visit', category: 'museum', description: 'Visit a local museum, gallery, cultural centre, or historic exhibit.', interests: ['art', 'culture', 'history'], durationHours: 2.5, cost: 15, preferredTime: 'afternoon', rating: 4.3 },
-      { name: 'Sunset viewpoint', category: 'tour', description: 'Finish with an evening viewpoint or relaxed guided walk around the area.', interests: ['culture', 'nature'], durationHours: 1.5, cost: 10, preferredTime: 'evening', rating: 4.4 },
+      { name: 'Museum or cultural visit', category: 'museum', description: 'Visit a local museum, gallery, cultural centre, or historic exhibit.', interests: ['art', 'culture', 'history'], durationHours: 2.5, cost: 0, preferredTime: 'afternoon', rating: 4.3 },
+      { name: 'Sunset viewpoint', category: 'tour', description: 'Finish with an evening viewpoint or relaxed guided walk around the area.', interests: ['culture', 'nature'], durationHours: 1.5, cost: 0, preferredTime: 'evening', rating: 4.4 },
     ].filter((activity) => !existingCategories.has(activity.category));
 
     if (fallbackActivities.length) {
@@ -161,6 +168,13 @@ const buildItinerary = async (trip) => {
         fallbackActivities.map((activity) => ({
           ...activity,
           destination: destinationId,
+          pricing: {
+            status: 'unavailable',
+            unit: 'per_person',
+            source: 'Generated itinerary placeholder',
+            confidence: 'low',
+            verified: false,
+          },
           coordinates: trip.destination?.coordinates || { lat: 0, lng: 0 },
         }))
       );

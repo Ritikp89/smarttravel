@@ -17,11 +17,24 @@ const listRooms = asyncHandler(async (req, res) => {
   const trips = await Trip.find({
     $or: [{ user: req.user._id }, { members: req.user._id }],
   })
-    .populate('destination', 'name country image')
+    .populate('destination', 'name country image slug coordinates')
     .populate('user', 'name avatarColor')
     .populate('members', 'name avatarColor')
     .sort({ updatedAt: -1 })
     .lean();
+  const unreadCounts = trips.length
+    ? await ChatMessage.aggregate([
+        {
+          $match: {
+            trip: { $in: trips.map((trip) => trip._id) },
+            sender: { $ne: req.user._id },
+            readBy: { $exists: true, $nin: [req.user._id] },
+          },
+        },
+        { $group: { _id: '$trip', count: { $sum: 1 } } },
+      ])
+    : [];
+  const unreadByTrip = new Map(unreadCounts.map(({ _id, count }) => [String(_id), count]));
 
   res.json({
     rooms: trips.map((trip) => ({
@@ -33,15 +46,25 @@ const listRooms = asyncHandler(async (req, res) => {
       owner: trip.user,
       members: trip.members || [],
       isOwner: String(trip.user?._id) === String(req.user._id),
+      unreadCount: unreadByTrip.get(String(trip._id)) || 0,
     })),
   });
 });
 
 const listMessages = asyncHandler(async (req, res) => {
   const trip = await roomForMember(req.params.tripId, req.user._id);
+  await ChatMessage.updateMany(
+    {
+      trip: trip._id,
+      sender: { $ne: req.user._id },
+      readBy: { $exists: true, $ne: req.user._id },
+    },
+    { $addToSet: { readBy: req.user._id } }
+  );
   const messages = await ChatMessage.find({ trip: trip._id })
     .sort({ createdAt: -1 })
     .limit(100)
+    .select('-readBy')
     .populate('sender', 'name avatarColor')
     .lean();
 
@@ -58,10 +81,13 @@ const sendMessage = asyncHandler(async (req, res) => {
     trip: trip._id,
     sender: req.user._id,
     content,
+    readBy: [req.user._id],
   });
   await message.populate('sender', 'name avatarColor');
 
-  res.status(201).json({ message });
+  const responseMessage = message.toObject();
+  delete responseMessage.readBy;
+  res.status(201).json({ message: responseMessage });
 });
 
 const inviteMember = asyncHandler(async (req, res) => {

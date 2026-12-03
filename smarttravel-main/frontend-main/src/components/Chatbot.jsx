@@ -111,7 +111,7 @@ export default function Chatbot() {
   return (
     <div className="fixed bottom-5 right-5 z-50">
       {open ? (
-        <section className="flex h-[520px] w-[calc(100vw-2.5rem)] max-w-[380px] flex-col overflow-hidden rounded-2xl border border-sand bg-paper shadow-lift">
+        <section className="depth-panel flex h-[520px] w-[calc(100vw-2.5rem)] max-w-[380px] flex-col overflow-hidden rounded-2xl border border-sand bg-paper">
           <header className="flex items-center justify-between border-b border-sand/70 bg-ink px-4 py-3 text-paper">
             <div className="flex items-center gap-2">
               <span className="grid h-8 w-8 place-items-center rounded-full bg-clay-500"><Bot size={17} /></span>
@@ -209,7 +209,7 @@ export default function Chatbot() {
           </form>
         </section>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className="flex h-14 items-center gap-2 rounded-full bg-ink px-4 text-sm font-semibold text-paper shadow-lift transition hover:-translate-y-0.5" aria-label={t('Open travel assistant')}>
+        <button type="button" onClick={() => setOpen(true)} className="depth-control flex h-14 items-center gap-2 rounded-full bg-ink px-4 text-sm font-semibold text-paper transition hover:-translate-y-0.5" aria-label={t('Open travel assistant')}>
           <Bot size={20} /> <span className="hidden sm:inline">{t('Ask Smart Travel')}</span>
         </button>
       )}

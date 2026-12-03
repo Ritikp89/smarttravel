@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Ban, Flag, HeartHandshake, MapPin, MessageCircle, RefreshCw, Send } from 'lucide-react'
+import { Ban, Flag, HeartHandshake, MapPin, MessageCircle, RefreshCw, Send, ShieldCheck } from 'lucide-react'
 import { identityVerificationApi, soloTravelerApi } from '../../services/api'
 import { useLanguage } from '../../context/LanguageContext'
-import { ErrorBox, Empty, formatDate, PageHeader, Spinner } from '../ui'
+import { BUDGET_LABEL, ErrorBox, Empty, formatDate, PageHeader, PACE_LABEL, Spinner } from '../ui'
 import IdentityVerificationPanel from '../user/IdentityVerificationPanel'
 
 const AGE_LABELS = { '18-24': '18–24', '25-34': '25–34', '35-44': '35–44', '45+': '45+' }
+const PRIVACY_FIELDS = [
+  { key: 'showFirstName', label: 'Show first name', detail: 'Your full name and email are never displayed.' },
+  { key: 'showAgeBand', label: 'Show age range', detail: 'Display your verified age range on your profile card.' },
+  { key: 'showDestination', label: 'Show destination', detail: 'Show the city and country, never an exact location.' },
+  { key: 'showDates', label: 'Show travel dates', detail: 'Let compatible travelers see your trip dates.' },
+  { key: 'showInterests', label: 'Show shared interests', detail: 'Display interests you have in common.' },
+  { key: 'showBudget', label: 'Show budget preference', detail: 'Display the budget preference saved with this trip.' },
+  { key: 'showTravelStyle', label: 'Show travel style', detail: 'Display the travel pace saved with this trip.' },
+]
 
 const ACTIVITY_LABELS = {
   day_tour: 'Day tour',
@@ -14,12 +23,15 @@ const ACTIVITY_LABELS = {
 }
 
 const dateRange = (start, end, locale) => `${formatDate(start, 'MMM d', locale)} – ${formatDate(end, 'MMM d, yyyy', locale)}`
+const safeDateRange = (start, end, locale) => start && end ? dateRange(start, end, locale) : null
 
 export default function SoloTravelerMatching() {
   const { t, locale } = useLanguage()
   const [verification, setVerification] = useState(null)
   const [trips, setTrips] = useState([])
   const [matches, setMatches] = useState([])
+  const [privacy, setPrivacy] = useState(null)
+  const [savedPrivacy, setSavedPrivacy] = useState(null)
   const [selectedTripId, setSelectedTripId] = useState('')
   const [candidates, setCandidates] = useState([])
   const [candidateOptions, setCandidateOptions] = useState({})
@@ -30,19 +42,25 @@ export default function SoloTravelerMatching() {
   const [candidateLoading, setCandidateLoading] = useState(false)
   const [busyAction, setBusyAction] = useState('')
   const [error, setError] = useState('')
+  const [privacyError, setPrivacyError] = useState('')
+  const [privacySaving, setPrivacySaving] = useState(false)
+  const [privacyNotice, setPrivacyNotice] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const [nextVerification, nextTrips, nextMatches] = await Promise.all([
+      const [nextVerification, nextTrips, nextMatches, nextPrivacy] = await Promise.all([
         identityVerificationApi.status(),
         soloTravelerApi.trips(),
         soloTravelerApi.requests(),
+        soloTravelerApi.privacy(),
       ])
       setVerification(nextVerification)
       setTrips(nextTrips)
       setMatches(nextMatches)
+      setPrivacy(nextPrivacy)
+      setSavedPrivacy(nextPrivacy)
       setSelectedTripId((current) =>
         nextTrips.some((trip) => String(trip._id) === current)
           ? current
@@ -60,6 +78,26 @@ export default function SoloTravelerMatching() {
   }, [load])
 
   const selectedTrip = trips.find((trip) => String(trip._id) === selectedTripId)
+  const privacyChanged = privacy && savedPrivacy
+    && PRIVACY_FIELDS.some(({ key }) => privacy[key] !== savedPrivacy[key])
+
+  const savePrivacy = async (event) => {
+    event.preventDefault()
+    setPrivacySaving(true)
+    setPrivacyError('')
+    setPrivacyNotice('')
+    try {
+      const nextPrivacy = await soloTravelerApi.updatePrivacy(privacy)
+      setPrivacy(nextPrivacy)
+      setSavedPrivacy(nextPrivacy)
+      setPrivacyNotice(t('Privacy settings saved.'))
+    } catch (err) {
+      setPrivacyError(err.message)
+    } finally {
+      setPrivacySaving(false)
+    }
+  }
+
   const loadCandidates = useCallback(async (tripId) => {
     setCandidateLoading(true)
     setError('')
@@ -142,7 +180,7 @@ export default function SoloTravelerMatching() {
   }
 
   const block = async (match) => {
-    if (!window.confirm(t('Block {name}? This also closes the connection.', { name: match.otherTraveler.firstName }))) return
+    if (!window.confirm(t('Block {name}? This also closes the connection.', { name: match.otherTraveler.firstName || t('Traveler') }))) return
     setBusyAction(`block-${match._id}`)
     setError('')
     try {
@@ -200,6 +238,7 @@ export default function SoloTravelerMatching() {
       </div>
 
       {tab === 'discover' ? (
+        <>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
           <section>
             <h2 className="mb-3 text-xl font-semibold">{t('Your upcoming solo trips')}</h2>
@@ -235,8 +274,7 @@ export default function SoloTravelerMatching() {
             )}
             <div className="mt-4 rounded-xl bg-cream p-4 text-sm text-soot">
               <p className="font-semibold text-ink">{t('Privacy and safety')}</p>
-              <p className="mt-1">{t('Discovery shares your first name, age band, destination city, dates, and shared interests—never your email or exact location.')}</p>
-              <p className="mt-2">{t('Meet in public and make your own safety checks. Verification does not validate bookings, rides, or another person’s plans.')}</p>
+              <p className="mt-1">{t('Meet in public and make your own safety checks. Verification does not validate bookings, rides, or another person’s plans.')}</p>
             </div>
           </section>
 
@@ -265,15 +303,32 @@ export default function SoloTravelerMatching() {
                           className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-semibold text-paper"
                           style={{ backgroundColor: candidate.avatarColor || '#c9532a' }}
                         >
-                          {candidate.firstName.slice(0, 1).toUpperCase()}
+                          {(candidate.firstName || t('Traveler')).slice(0, 1).toUpperCase()}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <h3 className="font-semibold">{candidate.firstName} <span className="font-normal text-stone">· {AGE_LABELS[candidate.ageBand] || candidate.ageBand}</span></h3>
-                          <p className="mt-1 flex items-center gap-1 text-sm text-soot"><MapPin size={14} /> {candidate.city}, {candidate.country}</p>
-                          <p className="mt-1 text-sm text-stone">{dateRange(candidate.startDate, candidate.endDate, locale)}</p>
+                          <h3 className="font-semibold">
+                            {candidate.firstName || t('Traveler')}
+                            {candidate.ageBand && <span className="font-normal text-stone"> · {AGE_LABELS[candidate.ageBand] || candidate.ageBand}</span>}
+                          </h3>
+                          <p className="mt-1 flex items-center gap-1 text-sm text-soot">
+                            <MapPin size={14} /> {candidate.city && candidate.country
+                              ? `${candidate.city}, ${candidate.country}`
+                              : t('Destination hidden')}
+                          </p>
+                          <p className="mt-1 text-sm text-stone">
+                            {safeDateRange(candidate.startDate, candidate.endDate, locale) || t('Travel dates hidden')}
+                          </p>
                           <div className="mt-3 flex flex-wrap gap-2">
-                            {candidate.sharedInterests.map((interest) => <span className="chip-on" key={interest}>{t(interest)}</span>)}
+                            {candidate.sharedInterests.length
+                              ? candidate.sharedInterests.map((interest) => <span className="chip-on" key={interest}>{t(interest)}</span>)
+                              : !candidate.visibility?.showInterests && <span className="text-sm text-stone">{t('Interests hidden')}</span>}
                           </div>
+                          {(candidate.budgetLevel || candidate.travelPace) && (
+                            <div className="mt-3 flex flex-wrap gap-2 text-xs text-stone">
+                              {candidate.budgetLevel && <span className="rounded-full bg-cream px-2.5 py-1">{t('Budget: {budget}', { budget: t(BUDGET_LABEL[candidate.budgetLevel] || candidate.budgetLevel) })}</span>}
+                              {candidate.travelPace && <span className="rounded-full bg-cream px-2.5 py-1">{t('Travel style: {style}', { style: t(PACE_LABEL[candidate.travelPace] || candidate.travelPace) })}</span>}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
@@ -284,7 +339,7 @@ export default function SoloTravelerMatching() {
                             ...current,
                             [candidate.tripId]: { ...current[candidate.tripId], activityType: event.target.value },
                           }))}
-                          aria-label={t('Activity with {name}', { name: candidate.firstName })}
+                          aria-label={t('Activity with {name}', { name: candidate.firstName || t('Traveler') })}
                         >
                           {Object.entries(ACTIVITY_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
                         </select>
@@ -314,6 +369,45 @@ export default function SoloTravelerMatching() {
             )}
           </section>
         </div>
+        <section className="card mt-6 p-5">
+          <div className="flex items-start gap-3">
+            <ShieldCheck size={20} className="mt-0.5 shrink-0 text-moss-700" />
+            <div>
+              <h2 className="text-lg font-semibold">{t('Profile visibility')}</h2>
+              <p className="mt-1 text-sm text-stone">{t('Choose which details appear to other eligible travelers. Matching still checks trip details privately.')}</p>
+            </div>
+          </div>
+          <ErrorBox error={privacyError} className="mt-4" />
+          <form onSubmit={savePrivacy}>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {PRIVACY_FIELDS.map(({ key, label, detail }) => (
+                <label key={key} className="flex cursor-pointer items-start gap-3 rounded-xl border border-sand p-3">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(privacy?.[key])}
+                    disabled={!privacy || privacySaving}
+                    onChange={(event) => setPrivacy((current) => ({ ...current, [key]: event.target.checked }))}
+                    className="mt-1 h-4 w-4 accent-ink"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium">{t(label)}</span>
+                    <span className="mt-1 block text-xs text-stone">{t(detail)}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-stone">{t('Your full name, email, and exact location are never displayed.')}</p>
+              <div className="flex items-center gap-3">
+                {privacyNotice && <span role="status" className="text-sm text-moss-700">{privacyNotice}</span>}
+                <button type="submit" className="btn-primary" disabled={!privacyChanged || privacySaving}>
+                  {privacySaving ? t('Saving…') : t('Save privacy settings')}
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+        </>
       ) : (
         <section>
           <h2 className="mb-3 text-xl font-semibold">{t('Your connections')}</h2>
@@ -325,11 +419,25 @@ export default function SoloTravelerMatching() {
                 <article key={match._id} className="card p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-lg font-semibold">{match.otherTraveler.firstName} <span className="text-sm font-normal text-stone">· {AGE_LABELS[match.otherTraveler.ageBand] || match.otherTraveler.ageBand}</span></h3>
+                      <h3 className="text-lg font-semibold">
+                        {match.otherTraveler.firstName || t('Traveler')}
+                        {match.otherTraveler.ageBand && <span className="text-sm font-normal text-stone"> · {AGE_LABELS[match.otherTraveler.ageBand] || match.otherTraveler.ageBand}</span>}
+                      </h3>
                       <p className="mt-1 text-sm text-soot">
                         {match.city}, {match.country} · {t('Your trip: {dates}', { dates: dateRange(match.startDate, match.endDate, locale) })}
-                        {' · '}{t('Their trip: {dates}', { dates: dateRange(match.otherTrip.startDate, match.otherTrip.endDate, locale) })}
+                        {' · '}{t('Their trip: {dates}', { dates: safeDateRange(match.otherTrip.startDate, match.otherTrip.endDate, locale) || t('Travel dates hidden') })}
                       </p>
+                      {match.otherTraveler.sharedInterests.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {match.otherTraveler.sharedInterests.map((interest) => <span className="chip-on" key={interest}>{t(interest)}</span>)}
+                        </div>
+                      )}
+                      {(match.otherTraveler.budgetLevel || match.otherTraveler.travelPace) && (
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs text-stone">
+                          {match.otherTraveler.budgetLevel && <span className="rounded-full bg-cream px-2.5 py-1">{t('Budget: {budget}', { budget: t(BUDGET_LABEL[match.otherTraveler.budgetLevel] || match.otherTraveler.budgetLevel) })}</span>}
+                          {match.otherTraveler.travelPace && <span className="rounded-full bg-cream px-2.5 py-1">{t('Travel style: {style}', { style: t(PACE_LABEL[match.otherTraveler.travelPace] || match.otherTraveler.travelPace) })}</span>}
+                        </div>
+                      )}
                       <p className="mt-1 text-sm text-stone">{t(ACTIVITY_LABELS[match.activityType])} · {t(match.incoming ? 'Incoming request' : 'Request sent')} · {t(match.status)}</p>
                       {match.introMessage && <p className="mt-3 rounded-lg bg-cream p-3 text-sm">{match.introMessage}</p>}
                     </div>
@@ -365,7 +473,7 @@ export default function SoloTravelerMatching() {
                           value={drafts[match._id] || ''}
                           onChange={(event) => setDrafts((current) => ({ ...current, [match._id]: event.target.value }))}
                           placeholder={t('Write a message')}
-                          aria-label={t('Message {name}', { name: match.otherTraveler.firstName })}
+                          aria-label={t('Message {name}', { name: match.otherTraveler.firstName || t('Traveler') })}
                         />
                         <button type="submit" className="btn-primary" disabled={busyAction === `message-${match._id}`}>
                           <Send size={16} /> {t('Send')}

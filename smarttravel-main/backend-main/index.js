@@ -52,12 +52,12 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
-app.use('/api', protect);
 app.use('/api/destinations', destinationRoutes);
-app.use('/api/trips', tripRoutes);
-app.use('/api/chat', chatRoutes);
 app.use('/api/external', externalRoutes);
 app.use('/api/feedback', feedbackRoutes);
+app.use('/api', protect);
+app.use('/api/trips', tripRoutes);
+app.use('/api/chat', chatRoutes);
 app.use('/api/identity-verification', identityVerificationRoutes);
 app.use('/api/solo-travelers', soloTravelerRoutes);
 app.use('/api/search', searchRoutes);

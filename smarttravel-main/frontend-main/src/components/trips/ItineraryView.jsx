@@ -5,6 +5,83 @@ import { destinationApi, itineraryApi } from '../../services/api'
 import { useLanguage } from '../../context/LanguageContext'
 import { CATEGORY_EMOJI, Empty, ErrorBox, formatDate, money } from '../ui'
 import { convertCurrency } from '../../services/currency'
+import './trip-itinerary.css'
+
+const coordinatesAreValid = (coordinates) => {
+  const lat = Number(coordinates?.lat)
+  const lng = Number(coordinates?.lng)
+  return coordinates?.lat != null
+    && coordinates?.lng != null
+    && Number.isFinite(lat)
+    && Number.isFinite(lng)
+    && lat >= -90
+    && lat <= 90
+    && lng >= -180
+    && lng <= 180
+}
+
+const straightLineDistance = (from, to) => {
+  if (!coordinatesAreValid(from) || !coordinatesAreValid(to)) return null
+  const radians = (value) => (Number(value) * Math.PI) / 180
+  const latDelta = radians(Number(to.lat) - Number(from.lat))
+  const lngDelta = radians(Number(to.lng) - Number(from.lng))
+  const a = Math.min(1, Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(Number(from.lat))) * Math.cos(radians(Number(to.lat))) * Math.sin(lngDelta / 2) ** 2
+  )
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function DayRouteMap({ slots, dayNumber, destination }) {
+  const { t } = useLanguage()
+  const stops = slots
+    .map((slot, index) => ({ activity: slot.activity, index }))
+    .filter(({ activity }) => coordinatesAreValid(activity?.coordinates))
+  if (stops.length < 2) return null
+
+  const latitudes = stops.map(({ activity }) => Number(activity.coordinates.lat))
+  const longitudes = stops.map(({ activity }) => Number(activity.coordinates.lng))
+  const minLat = Math.min(...latitudes)
+  const maxLat = Math.max(...latitudes)
+  const minLng = Math.min(...longitudes)
+  const maxLng = Math.max(...longitudes)
+  const latSpan = maxLat - minLat || 0.01
+  const lngSpan = maxLng - minLng || 0.01
+  const points = stops.map(({ activity }) => ({
+    x: 34 + ((Number(activity.coordinates.lng) - minLng) / lngSpan) * 572,
+    y: 22 + ((maxLat - Number(activity.coordinates.lat)) / latSpan) * 108,
+  }))
+  const coordinates = points.map(({ x, y }) => `${x},${y}`).join(' ')
+
+  return (
+    <div className="itinerary-route">
+      <div className="itinerary-route__heading">
+        <span>{destination?.name ? `${destination.name} · ` : ''}{t('Day {day} route', { day: dayNumber })}</span>
+        <span>{t('Route sketch · not to scale')}</span>
+      </div>
+      <svg
+        className="itinerary-route__map"
+        viewBox="0 0 640 160"
+        role="img"
+        aria-label={t('Schematic day {day} route. Select a numbered stop to open its map location.', { day: dayNumber })}
+      >
+        <path className="itinerary-route__contour" d="M0 121 C95 96 118 150 220 121 S355 97 430 118 545 133 640 92" />
+        <path className="itinerary-route__contour itinerary-route__contour--second" d="M0 42 C98 76 132 28 231 50 S361 75 447 41 549 38 640 64" />
+        <polyline className="itinerary-route__path" points={coordinates} />
+        {stops.map(({ activity, index }, stopIndex) => {
+          const point = points[stopIndex]
+          const href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activity.coordinates.lat},${activity.coordinates.lng}`)}`
+          return (
+            <a key={`${activity._id || activity.name}-${index}`} href={href} target="_blank" rel="noopener noreferrer" aria-label={t('Open map for stop {number}: {name}', { number: stopIndex + 1, name: activity.name })}>
+              <circle className="itinerary-route__pin" cx={point.x} cy={point.y} r="10" />
+              <text className="itinerary-route__pin-label" x={point.x} y={point.y + 3.5}>{stopIndex + 1}</text>
+            </a>
+          )
+        })}
+      </svg>
+      <p className="itinerary-route__footnote">{t('Distances are straight-line estimates; open a stop for map directions.')}</p>
+    </div>
+  )
+}
 
 export default function ItineraryView({ trip, itinerary, currency = 'INR', onChange }) {
   const { t, locale } = useLanguage()
@@ -38,7 +115,7 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
         (trip.pace === 'packed' || !scheduled.has(activity._id)) && !leftoversById.has(activity._id)
       )),
     ]
-  }, [destinationActivities, itinerary])
+  }, [destinationActivities, itinerary, trip.pace])
 
   const run = async (fn) => {
     setBusy(true)
@@ -112,7 +189,7 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
 
       <div className={clsx('space-y-6', busy && 'pointer-events-none opacity-60')}>
         {itinerary.days.map((day) => (
-          <section key={day._id} className="card overflow-hidden">
+          <section key={day._id} className="card itinerary-day overflow-hidden">
             <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-sand/60 bg-cream/40 px-5 py-3">
               <div className="flex items-baseline gap-3">
                 <span className="font-display text-2xl font-semibold">{t('Day {day}', { day: day.dayNumber })}</span>
@@ -131,6 +208,8 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
               </div>
             </header>
 
+            <DayRouteMap slots={day.slots} dayNumber={day.dayNumber} destination={trip.destination} />
+
             <ol className="divide-y divide-sand/50">
               {day.slots.length === 0 && (
                 <li className="px-5 py-6 text-sm text-stone">
@@ -139,6 +218,7 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
               )}
               {day.slots.map((slot, idx) => {
                 const a = slot.activity
+                const previousActivity = idx > 0 ? day.slots[idx - 1]?.activity : null
                 if (!a) {
                   return (
                     <li key={slot._id} className="flex gap-4 px-5 py-4 text-sm text-stone">
@@ -147,11 +227,21 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
                     </li>
                   )
                 }
+                const distance = straightLineDistance(previousActivity?.coordinates, a.coordinates)
+                const origin = coordinatesAreValid(previousActivity?.coordinates)
+                  ? `&origin=${encodeURIComponent(`${previousActivity.coordinates.lat},${previousActivity.coordinates.lng}`)}`
+                  : ''
+                const destinationCoordinates = coordinatesAreValid(a.coordinates)
+                  ? `${a.coordinates.lat},${a.coordinates.lng}`
+                  : `${a.name}, ${trip.destination?.name || ''}, ${trip.destination?.country || ''}`
+                const directionsUrl = `https://www.google.com/maps/dir/?api=1${origin}&destination=${encodeURIComponent(destinationCoordinates)}&travelmode=walking`
                 return (
-                  <li key={slot._id} className="group relative flex gap-4 px-5 py-4">
+                  <li key={slot._id} className="group relative flex gap-4 px-5 py-4 itinerary-stop">
                     {slot.travelMinutesFromPrevious > 0 && (
                       <span className="absolute -top-2.5 left-[4.5rem] flex items-center gap-1 rounded-full border border-sand bg-paper px-2 text-[10px] text-stone">
-                        <Footprints size={10} />                         {t('{count} min', { count: slot.travelMinutesFromPrevious })}
+                        <Footprints size={10} />
+                        {t('{count} min', { count: slot.travelMinutesFromPrevious })}
+                        {distance != null && <> · ~{distance.toFixed(1)} km {t('straight line')}</>}
                       </span>
                     )}
                     <div className="w-14 shrink-0 pt-0.5 text-right">
@@ -163,16 +253,16 @@ export default function ItineraryView({ trip, itinerary, currency = 'INR', onCha
                       <p className="font-medium leading-snug">{a.name}</p>
                       {a.description && <p className="mt-0.5 line-clamp-2 text-sm text-soot">{a.description}</p>}
                       <p className="mt-1 text-xs text-stone">
-                        {a.durationHours}h · {a.cost === 0 ? t('free') : money(convertCurrency(a.cost, currency), currency, locale)}
+                        {a.durationHours}h · {a.pricing?.status === 'unavailable'
+                          ? t('Price unavailable')
+                          : a.pricing?.status === 'free' || a.cost === 0
+                            ? t('free')
+                            : money(convertCurrency(a.cost, currency), currency, locale)}
                         {a.neighborhood && <> · {a.neighborhood}</>}
                         {a.bookingRequired && <span className="text-clay-500"> · book ahead</span>}
                       </p>
                       <a
-                        href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-                          a.coordinates?.lat != null && a.coordinates?.lng != null
-                            ? `${a.coordinates.lat},${a.coordinates.lng}`
-                            : `${a.name}, ${trip.destination?.name || ''}, ${trip.destination?.country || ''}`
-                        )}&travelmode=walking`}
+                        href={directionsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-clay-600 hover:underline"

@@ -6,6 +6,7 @@ const INDIA_MID_RANGE_USD = Object.freeze({
   goa: 50,
   kerala: 55,
   ladakh: 65,
+  manali: 55,
 });
 
 const DEFAULT_DAILY_COST_USD = Object.freeze({ budget: 45, mid: 90, luxury: 200 });

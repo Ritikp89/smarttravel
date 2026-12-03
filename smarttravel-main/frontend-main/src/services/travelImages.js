@@ -27,28 +27,23 @@ const COUNTRY_IMAGES = {
 
 const FALLBACK_COUNTRY_IMAGE = 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1200&q=80'
 
+const isUncuratedImage = (image) =>
+  typeof image === 'string' && /(?:picsum\.photos|loremflickr\.com)/i.test(image)
+
 export function getCountryImage(country, destinationImage) {
   if (country && COUNTRY_IMAGES[country]) return COUNTRY_IMAGES[country]
-  if (destinationImage) return destinationImage
+  if (destinationImage && !isUncuratedImage(destinationImage)) return destinationImage
   return FALLBACK_COUNTRY_IMAGE
 }
 
 export function getDestinationImage(destination, coverImage) {
-  const name = destination?.name || 'Travel'
   const country = destination?.country || ''
-  const key = destination?.slug || `${name}-${country}`
 
-  if (destination?.image) return destination.image
-  if (coverImage) return coverImage
-
-  return `https://picsum.photos/seed/${encodeURIComponent(key)}/1200/800`
+  if (destination?.image && !isUncuratedImage(destination.image)) return destination.image
+  if (coverImage && !isUncuratedImage(coverImage)) return coverImage
+  return getCountryImage(country)
 }
 
 export function getDestinationFallback(destination) {
-  const name = destination?.name || 'Travel'
-  const country = destination?.country || ''
-  const key = destination?.slug || `${name}-${country}`
-  let hash = 0
-  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0
-  return `https://picsum.photos/seed/${encodeURIComponent(key)}/1200/800`
+  return getCountryImage(destination?.country)
 }

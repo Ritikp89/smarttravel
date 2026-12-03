@@ -8,8 +8,11 @@ A MERN travel-planning app. Tell it how you like to travel and it recommends des
 ## What it does
 
 - **Personalised recommendations** — destinations scored against your interests, budget style and the month you're travelling.
+- **Immersive destination discovery** — the public home and Explore pages feature curated destination photography and a lazy-loaded, interactive Three.js globe with catalog-based markers and routes. The homepage adds catalog-backed popular places and activities, animated live catalog counts, and scroll-revealed sections. Its traveler-story prompt uses the existing feedback form rather than publishing private feedback or inventing testimonials. The Blue Marble texture is credited to NASA / Goddard Space Flight Center beside the globe.
+- **Intelligent search** — `/search` provides database-backed autocomplete and popular destinations, per-account recent searches stored in this browser, destination/activity/trip results, travel-style, trip-length, travel-type, and total-budget filters, plus interactive globe markers. Trip-length estimates multiply catalog per-person daily costs; they are not booking quotes.
+- **Tactile depth UI** — shared cards, controls and feature panels use restrained layered shadows and perspective, with reduced-motion fallbacks. WebGL remains focused on the globe and other visuals where 3D adds context.
 - **Itinerary generation** — a greedy day-packer that respects pace (relaxed / balanced / packed), time-of-day windows (sunset spots go in the evening), travel time between stops, and variety (max one museum a day, lunch around midday, full-day excursions get a day to themselves). Days are editable: reorder, remove, or pull in anything that didn't make the cut.
-- **Budget estimation** — destination-priced daily costs converted to the traveler's selected currency, with a middle-range fallback for custom destinations and an approximate economy return-flight estimate for long routes from a locally recognized home city. Matching the home city to the destination applies the lowest budget tier and removes estimated lodging and flights; manually entered costs remain. Flight prices are not live quotes and should be checked before booking. Estimates include a contingency buffer, per-person and per-day figures, an optional spending ceiling, and manual overrides that survive re-estimates.
+- **Budget estimation** — Budget, Mid-range, and Premium modes show Low, Typical, and High totals with category and activity breakdowns. Accommodation uses room-nights, food uses traveller-days, shared local transport uses vehicle-days, and activity prices declare their person/group/room/vehicle/ticket/day unit. Duplicate activities and package keys are charged once; free and unpriced attractions add no admission fee. Price source, date, and confidence are shown for every breakdown; unavailable or unverified prices are clearly estimates. The optional spending ceiling reports overages without capping the calculated total, and manual overrides survive re-estimates.
 - **Trip analysis** — `GET /api/trips/:id/analysis` rolls up itinerary balance, budget shape and a forecast for your dates.
 - **Trip group chat** — invite existing travelers by email, share messages in a separate trip chatbox, and poll for new messages.
 - **Group cost splitting** — split shared bookings equally or by custom shares, then track each traveler’s paid status. No payments are processed in the app.
@@ -78,8 +81,9 @@ frontend-main/src/
   components/
     auth/                    LoginForm, RegisterForm (two-step, collects preferences)
     dashboard/               Dashboard
-    explore/                 Explore, FilterBar, DestinationCard, DestinationDetail
-    trips/                   TripList, NewTrip, TripDetail, ItineraryView, BudgetPanel, GroupSplit, PriceWatch, SavingsPlan, TripOverview, WeatherWidget
+    home/                    lazy-loaded interactive TravelGlobe
+    explore/                 Explore, FilterBar, DestinationCard, DestinationDetail, explore.css
+    trips/                   TripList, NewTrip, TripDetail, ItineraryView, BudgetPanel, GroupSplit, PriceWatch, SavingsPlan, TripOverview, WeatherWidget, planner and itinerary styles
     creator/                 creator route listing, details, and editor
     user/                    Profile, PreferencesForm
     Navbar.jsx, Home.jsx, NotFound.jsx, ui.jsx

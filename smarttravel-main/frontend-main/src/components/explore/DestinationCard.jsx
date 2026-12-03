@@ -1,15 +1,18 @@
 import { Link } from 'react-router-dom'
-import { Heart, Share2, Star, Trash2 } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Heart, MapPin, Share2, Star, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useAuth } from '../../context/authContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { money } from '../ui'
 import { getDestinationFallback, getDestinationImage } from '../../services/travelImages'
 import { convertCurrency, normalizeCurrency } from '../../services/currency'
+import './explore.css'
 
 export default function DestinationCard({ destination: d, budgetLevel, onDelete }) {
   const { isAuthed, isSaved, toggleSaved, user } = useAuth()
   const { t, locale } = useLanguage()
+  const reduceMotion = useReducedMotion()
   const level = budgetLevel || user?.preferences?.budgetLevel || 'mid'
   const saved = isSaved(d._id)
   const match = d.recommendation?.score
@@ -17,14 +20,18 @@ export default function DestinationCard({ destination: d, budgetLevel, onDelete 
   const currency = normalizeCurrency(user?.preferences?.currency)
   const ownerId = d.createdBy?._id || d.createdBy
   const canDelete = isAuthed && ownerId && String(ownerId) === String(user?._id)
+  const bestMonths = (d.bestMonths || [])
+    .slice(0, 3)
+    .map((month) => new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2024, month - 1, 1)))
+    .join(' · ')
 
-  const onSave = async (e) => {
-    e.preventDefault()
-    e.stopPropagation()
+  const onSave = async (event) => {
+    event.preventDefault()
+    event.stopPropagation()
     try {
       await toggleSaved(d._id)
     } catch {
-      // ignore; it's a heart button
+      // The API error is already surfaced by the auth context.
     }
   }
 
@@ -51,89 +58,97 @@ export default function DestinationCard({ destination: d, budgetLevel, onDelete 
   }
 
   return (
-    <Link to={`/explore/${d.slug}`} className="card group block overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lift">
-      <div className="relative aspect-[4/3] overflow-hidden bg-sand">
-        <img
-          src={coverImage}
-          alt={d.name}
-          loading="lazy"
-          onError={(event) => {
-            event.currentTarget.onerror = null
-            event.currentTarget.src = getDestinationFallback(d)
-          }}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-        />
-        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/60 to-transparent" />
-        <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between text-paper">
-          <div>
-            <p className="text-xs uppercase tracking-wider opacity-80">{d.country}</p>
-            <h3 className="font-display text-2xl font-semibold leading-tight">{d.name}</h3>
+    <motion.article
+      className="destination-card-shell"
+      whileHover={reduceMotion ? undefined : { y: -5, rotateX: 1.2 }}
+      transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+      style={{ transformPerspective: 1000, transformStyle: 'preserve-3d' }}
+    >
+      <Link to={`/explore/${d.slug}`} className="destination-card">
+        <div className="destination-card__image">
+          <img
+            src={coverImage}
+            alt={`${d.name}, ${d.country}`}
+            loading="lazy"
+            decoding="async"
+            onError={(event) => {
+              event.currentTarget.onerror = null
+              event.currentTarget.src = getDestinationFallback(d)
+            }}
+          />
+          <span className="destination-card__image-shade" />
+          <div className="destination-card__image-copy">
+            <p>
+              <MapPin size={12} /> {d.country} <span>·</span> {d.region}
+              {d.rating != null && (
+                <span className="destination-card__rating"><Star size={11} className="fill-current" /> {Number(d.rating).toFixed(1)}</span>
+              )}
+            </p>
+            <h3>{d.name}</h3>
           </div>
-          <span className="flex items-center gap-1 rounded-full bg-paper/20 px-2 py-0.5 text-xs backdrop-blur">
-            <Star size={12} className="fill-butter text-butter" /> {d.rating?.toFixed(1)}
+          {match != null && <span className="destination-card__match">{match}% {t('match')}</span>}
+        </div>
+
+        <div className="destination-card__body">
+          <p className="destination-card__tagline">{d.tagline}</p>
+          <div className="destination-card__facts">
+            <span>
+              <span className="destination-card__fact-label">{t('From')}</span>
+              <strong>~{money(convertCurrency(d.dailyCost?.[level], currency), currency, locale)}</strong>
+              <small>{t('/day per person')}</small>
+            </span>
+            {bestMonths && (
+              <span className="destination-card__season">
+                <CalendarDays size={13} />
+                <span><span className="destination-card__fact-label">{t('Best time')}</span><strong>{bestMonths}</strong></span>
+              </span>
+            )}
+          </div>
+          {d.tags?.length > 0 && (
+            <div className="destination-card__tags">
+              {d.tags.slice(0, 3).map((tag) => <span key={tag}>{t(tag)}</span>)}
+            </div>
+          )}
+          {d.recommendation?.reasons?.[0] && (
+            <p className="destination-card__reason">{t(d.recommendation.reasons[0])}</p>
+          )}
+          <span className="destination-card__discover">
+            {t('Explore destination')} <ArrowUpRight size={16} />
           </span>
         </div>
-        {isAuthed && (
-          <div className="absolute right-3 top-3 flex gap-1.5">
+      </Link>
+
+      {isAuthed && (
+        <div className="destination-card__actions">
+          <button type="button" onClick={onShare} aria-label={t('Share {name}', { name: d.name })} title={t('Share destination')}>
+            <Share2 size={15} />
+          </button>
+          {canDelete && (
             <button
               type="button"
-              onClick={onShare}
-              aria-label={t('Share {name}', { name: d.name })}
-              title={t('Share destination')}
-              className="grid h-8 w-8 place-items-center rounded-full bg-paper/70 text-ink backdrop-blur transition hover:bg-paper"
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                if (window.confirm(t('Delete {name} and its trips?', { name: d.name }))) onDelete?.(d)
+              }}
+              aria-label={t('Delete {name}', { name: d.name })}
+              title={t('Delete destination')}
+              className="destination-card__delete"
             >
-              <Share2 size={15} />
+              <Trash2 size={15} />
             </button>
-            {canDelete && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  if (window.confirm(t('Delete {name} and its trips?', { name: d.name }))) onDelete?.(d)
-                }}
-                aria-label={t('Delete {name}', { name: d.name })}
-                title={t('Delete destination')}
-                className="grid h-8 w-8 place-items-center rounded-full bg-clay-600 text-paper backdrop-blur transition hover:bg-clay-700"
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
-            <button
-              onClick={onSave}
-              aria-label={t(saved ? 'Remove from saved' : 'Save destination')}
-              className={clsx(
-                'grid h-8 w-8 place-items-center rounded-full backdrop-blur transition',
-                saved ? 'bg-clay-500 text-paper' : 'bg-paper/70 text-ink hover:bg-paper'
-              )}
-            >
-              <Heart size={15} className={saved ? 'fill-current' : ''} />
-            </button>
-          </div>
-        )}
-        {match != null && (
-          <span className="absolute left-3 top-3 rounded-full bg-paper/90 px-2 py-0.5 text-xs font-semibold text-ink">
-            {match}% {t('match')}
-          </span>
-        )}
-      </div>
-
-      <div className="p-4">
-        <p className="text-sm text-soot">{d.tagline}</p>
-        <div className="mt-3 flex items-center justify-between text-xs">
-          <div className="flex flex-wrap gap-1">
-            {d.tags?.slice(0, 3).map((tag) => (
-              <span key={tag} className="rounded-full bg-cream px-2 py-0.5 text-soot">{t(tag)}</span>
-            ))}
-          </div>
-          <span className="shrink-0 text-stone">
-            ~{money(convertCurrency(d.dailyCost?.[level], currency), currency, locale)}<span className="opacity-70">{t('/day')}</span>
-          </span>
+          )}
+          <button
+            type="button"
+            onClick={onSave}
+            aria-label={t(saved ? 'Remove from saved' : 'Save destination')}
+            aria-pressed={saved}
+            className={clsx('destination-card__save', saved && 'is-saved')}
+          >
+            <Heart size={15} className={saved ? 'fill-current' : ''} />
+          </button>
         </div>
-        {d.recommendation?.reasons?.[0] && (
-          <p className="mt-3 text-xs italic text-moss-600">{t(d.recommendation.reasons[0])}</p>
-        )}
-      </div>
-    </Link>
+      )}
+    </motion.article>
   )
 }

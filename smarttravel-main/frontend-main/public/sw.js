@@ -1,9 +1,9 @@
-const CACHE_NAME = 'smart-travel-shell-v1'
+const CACHE_NAME = 'smart-travel-shell-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(['/', '/index.html']))
+      .then((cache) => cache.addAll(['/', '/index.html', '/earth-blue-marble.png']))
       .then(() => self.skipWaiting())
   )
 })

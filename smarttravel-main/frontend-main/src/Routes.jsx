@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './context/authContext'
 import { useLanguage } from './context/LanguageContext'
+import { PageTransition } from './components/ui'
 import Navbar from './components/Navbar'
 import Home from './components/Home'
 import LoginForm from './components/auth/LoginForm'
@@ -26,11 +27,14 @@ import { CreatorRoutes, CreatorRouteDetail, CreatorRouteEditor } from './compone
 
 function Shell() {
   const { t } = useLanguage()
+  const location = useLocation()
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
       <main className="flex-1">
-        <Outlet />
+        <PageTransition key={location.pathname}>
+          <Outlet />
+        </PageTransition>
       </main>
       <footer className="border-t border-sand/60 py-6 text-center text-xs text-stone">
         {t('Smart Travel · weather by Open-Meteo · maps by OpenStreetMap contributors')}
@@ -72,12 +76,15 @@ export default function AppRoutes() {
         <Route path="register" element={<RegisterForm />} />
       </Route>
 
+      <Route element={<Shell />}>
+        <Route index element={<Home />} />
+        <Route path="explore" element={<Explore />} />
+        <Route path="explore/:slug" element={<DestinationDetail />} />
+      </Route>
+
       <Route element={<RequireAuth />}>
         <Route path="offline/trips/:id" element={<OfflineTripPage />} />
         <Route element={<Shell />}>
-          <Route index element={<Home />} />
-          <Route path="explore" element={<Explore />} />
-          <Route path="explore/:slug" element={<DestinationDetail />} />
           <Route path="search" element={<GlobalSearch />} />
           <Route path="creator-routes" element={<CreatorRoutes />} />
           <Route path="creator-routes/:id" element={<CreatorRouteDetail />} />

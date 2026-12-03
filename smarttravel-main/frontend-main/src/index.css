@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --depth-surface-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 0 rgba(76, 62, 46, 0.06),
+    0 14px 28px -20px rgba(52, 43, 33, 0.38);
+  --depth-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 5px 10px -7px rgba(76, 62, 46, 0.22),
+    0 24px 38px -22px rgba(52, 43, 33, 0.42);
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
@@ -10,8 +21,10 @@
 
   body {
     @apply bg-paper text-ink font-sans;
-    background-image: radial-gradient(rgba(34, 31, 27, 0.045) 0.6px, transparent 0.6px);
-    background-size: 22px 22px;
+    background-image:
+      radial-gradient(ellipse at 8% 2%, rgba(201, 83, 42, 0.035), transparent 34rem),
+      radial-gradient(ellipse at 92% 18%, rgba(106, 128, 95, 0.045), transparent 38rem),
+      linear-gradient(180deg, #faf6ef 0%, #f8f4ec 100%);
   }
 
   h1, h2, h3 {
@@ -23,6 +36,11 @@
   ::selection {
     @apply bg-clay-200 text-ink;
   }
+
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid #c9532a;
+    outline-offset: 3px;
+  }
 }
 
 @layer components {
@@ -30,6 +48,11 @@
     @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium
       transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed
       focus:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2 focus-visible:ring-offset-paper;
+    transform-style: preserve-3d;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 2px 0 rgba(34, 31, 27, 0.12),
+      0 7px 14px -10px rgba(34, 31, 27, 0.45);
   }
   .btn-primary {
     @apply btn bg-ink text-paper hover:bg-clay-600 active:scale-[0.98];
@@ -47,6 +70,7 @@
   .input {
     @apply w-full rounded-xl border border-sand bg-white/80 px-3.5 py-2.5 text-sm text-ink placeholder:text-stone
       transition focus:border-clay-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-clay-100;
+    box-shadow: inset 0 1px 3px rgba(34, 31, 27, 0.055), 0 1px 0 rgba(255, 255, 255, 0.9);
   }
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soot;
@@ -54,10 +78,46 @@
 
   .card {
     @apply rounded-2xl border border-sand/70 bg-white/70 shadow-soft backdrop-blur-sm;
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+    box-shadow: var(--depth-surface-shadow);
+  }
+
+  .depth-panel {
+    position: relative;
+    transform-style: preserve-3d;
+    box-shadow: var(--depth-surface-shadow);
+  }
+
+  .auth-panel {
+    padding: clamp(1.25rem, 3vw, 2rem);
+    border: 1px solid rgba(123, 105, 82, 0.17);
+    border-radius: 1.5rem;
+    background: rgba(255, 253, 248, 0.78);
+    backdrop-filter: blur(14px);
+  }
+
+  .site-nav {
+    transform-style: preserve-3d;
+    box-shadow:
+      inset 0 -1px 0 rgba(255, 255, 255, 0.72),
+      0 10px 24px -22px rgba(52, 43, 33, 0.45);
+  }
+
+  .depth-control {
+    transform-style: preserve-3d;
+    transition: translate 180ms ease, box-shadow 180ms ease;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 3px 0 rgba(34, 31, 27, 0.12),
+      0 12px 20px -12px rgba(34, 31, 27, 0.42);
   }
 
   .chip {
     @apply inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition;
+    transform-style: preserve-3d;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 2px 5px -4px rgba(34, 31, 27, 0.36);
   }
   .chip-idle {
     @apply chip border-sand bg-white/60 text-soot hover:border-ink/30 hover:text-ink;
@@ -77,6 +137,47 @@
   .note::before {
     content: '';
     @apply absolute -top-2 left-6 h-4 w-10 rotate-[-3deg] rounded-sm bg-butter/70;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .card:hover {
+    box-shadow: var(--depth-hover-shadow);
+  }
+
+  .btn:hover:not(:disabled) {
+    translate: 0 -2px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 3px 0 rgba(34, 31, 27, 0.12),
+      0 12px 18px -11px rgba(34, 31, 27, 0.48);
+  }
+
+  .btn:active:not(:disabled) {
+    translate: 0 1px;
+    box-shadow: inset 0 2px 4px rgba(34, 31, 27, 0.14);
+  }
+
+  .chip-idle:hover,
+  .depth-control:hover {
+    translate: 0 -2px;
+    box-shadow: var(--depth-hover-shadow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .btn,
+  .chip,
+  .depth-control {
+    transition: none;
+  }
+
+  .btn:hover:not(:disabled),
+  .btn:active:not(:disabled),
+  .chip-idle:hover,
+  .depth-control:hover {
+    translate: none;
   }
 }
 

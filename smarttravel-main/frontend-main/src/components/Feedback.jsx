@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MessageSquare, Send, Star, X } from 'lucide-react'
 import clsx from 'clsx'
 import { feedbackApi } from '../services/api'
@@ -15,6 +15,12 @@ export default function Feedback() {
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const openFeedback = () => setOpen(true)
+    window.addEventListener('smart-travel:open-feedback', openFeedback)
+    return () => window.removeEventListener('smart-travel:open-feedback', openFeedback)
+  }, [])
 
   const submit = async (event) => {
     event.preventDefault()
@@ -46,7 +52,7 @@ export default function Feedback() {
   return (
     <div className="fixed bottom-5 left-5 z-50">
       {open ? (
-        <section className="w-[calc(100vw-2.5rem)] max-w-[350px] rounded-2xl border border-sand bg-paper shadow-lift">
+        <section className="depth-panel w-[calc(100vw-2.5rem)] max-w-[350px] rounded-2xl border border-sand bg-paper">
           <header className="flex items-center justify-between border-b border-sand/70 px-4 py-3">
             <div>
               <p className="text-sm font-semibold">{t('Share feedback')}</p>
@@ -116,7 +122,7 @@ export default function Feedback() {
           )}
         </section>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className="flex h-12 items-center gap-2 rounded-full border border-sand bg-white px-4 text-sm font-semibold text-ink shadow-soft transition hover:-translate-y-0.5" aria-label={t('Open feedback form')}>
+        <button type="button" onClick={() => setOpen(true)} className="depth-control flex h-12 items-center gap-2 rounded-full border border-sand bg-white px-4 text-sm font-semibold text-ink transition hover:-translate-y-0.5" aria-label={t('Open feedback form')}>
           <MessageSquare size={17} /> {t('Feedback')}
         </button>
       )}

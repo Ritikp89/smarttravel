@@ -30,6 +30,19 @@ const identityVerificationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const travelBuddyPrivacySchema = new mongoose.Schema(
+  {
+    showFirstName: { type: Boolean, default: true },
+    showAgeBand: { type: Boolean, default: true },
+    showDestination: { type: Boolean, default: true },
+    showDates: { type: Boolean, default: true },
+    showInterests: { type: Boolean, default: true },
+    showBudget: { type: Boolean, default: false },
+    showTravelStyle: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     role: { type: String, enum: ['user', 'admin'], default: 'user', select: false },
@@ -60,6 +73,9 @@ const userSchema = new mongoose.Schema(
         return palette[Math.floor(Math.random() * palette.length)];
       },
     },
+    avatarUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+    coverImageUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+    bio: { type: String, trim: true, maxlength: 240, default: '' },
     preferences: {
       interests: { type: [String], enum: INTERESTS, default: [] },
       budgetLevel: { type: String, enum: ['budget', 'mid', 'luxury'], default: 'mid' },
@@ -69,6 +85,7 @@ const userSchema = new mongoose.Schema(
       currency: { type: String, default: 'INR' },
     },
     identityVerification: { type: identityVerificationSchema, default: () => ({}) },
+    travelBuddyPrivacy: { type: travelBuddyPrivacySchema, default: () => ({}) },
     blockedTravelers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     savedDestinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
   },

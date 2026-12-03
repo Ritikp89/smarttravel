@@ -16,7 +16,7 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
       </div>
 
       <div className="flex items-center justify-center px-4 py-12 sm:px-8">
-        <div className="w-full max-w-sm animate-rise">
+        <div className="auth-panel depth-panel w-full max-w-sm animate-rise">
           <h1 className="text-3xl font-semibold">{t(title)}</h1>
           {subtitle && <p className="mt-1.5 text-sm text-soot">{t(subtitle)}</p>}
           <div className="mt-8">{children}</div>
