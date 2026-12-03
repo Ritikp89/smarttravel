@@ -149,7 +149,7 @@ export default function VerifiedTravelOptions() {
       {loading && <Spinner label="Checking verified options…" className="py-8" />}
       {!loading && result && result.options.length === 0 && (
         <div className="mt-5 rounded-xl bg-cream px-4 py-3 text-sm text-soot">
-          <p>{t('No listings currently have verified evidence for every selected requirement.')}</p>
+          
           <a
             href={externalSearchUrl()}
             target="_blank"
